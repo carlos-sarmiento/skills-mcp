@@ -8,7 +8,8 @@ description: Manage which agent gets which skill through skills-mcp (skills.exam
 skills-mcp hands out agent skills from git repositories. Every agent gets its
 assigned skills automatically through Ilekun; nothing has to be installed by
 hand. The owner manages it in the web UI at <https://skills.example.com> or through
-the admin MCP tools below (Ilekun alias `skills-mcp-admin`).
+the admin MCP tools below (Ilekun alias `skillsadmin`; agents
+receive skills through the `skills` alias).
 
 It covers skills that no MCP server ships for itself. Skills that other
 MCP servers ship stay with those servers; do not add their repositories here.
