@@ -1,0 +1,16 @@
+# Vision
+
+skills-mcp is the one place the operator's agents get their skills from. The owner points
+it at git repositories, sees every skill they contain, and decides in one grid
+which agent gets which skill. Agents receive exactly that set over MCP, and it
+changes the moment he changes it.
+
+Skills from outside his own Forgejo are treated as untrusted: every new commit is
+reviewed by a model before any agent can read it, and one suspicious skill keeps
+the whole repository away from agents until the owner looks.
+
+## Non-goals
+
+- Skills that an MCP server ships for its own tools. Those stay with that server.
+- Editing skills. Skills are changed in their repositories.
+- Serving anything but skill files: no tools for agents on `/mcp`.

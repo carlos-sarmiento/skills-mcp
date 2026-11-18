@@ -1,0 +1,333 @@
+// Package delivery is the agent endpoint /mcp. Each agent gets its own
+// mcp.Server holding exactly its effective skills as resources; replacing
+// them makes the SDK send notifications/resources/list_changed to every
+// session of that agent. skills/list (SEP-2640) is answered before the SDK.
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gopkg.in/yaml.v3"
+
+	"github.com/carlos-sarmiento/skills-mcp/internal/engine"
+)
+
+// SkillsExtension is the MCP Skills extension identifier.
+const SkillsExtension = "io.modelcontextprotocol/skills"
+
+const instructions = "This server delivers the agent skills assigned to you. Your client copies them into your skills automatically; you can also list them with skills/list and read files with resources/read. Assignments are managed by the owner at https://skills.example.com."
+
+// Identity returns the verified agent of a request ("" when absent).
+type Identity func(r *http.Request) string
+
+// Delivery serves /mcp.
+type Delivery struct {
+	Engine   *engine.Engine
+	Identity Identity
+	Version  string
+	Log      *slog.Logger
+
+	mu       sync.Mutex
+	servers  map[string]*agentServer
+	sessions map[string]string // Mcp-Session-Id -> agent
+}
+
+type agentServer struct {
+	srv  *mcp.Server
+	uris map[string]string // uri -> content fingerprint
+}
+
+// New builds the delivery endpoint.
+func New(e *engine.Engine, id Identity, version string, log *slog.Logger) *Delivery {
+	return &Delivery{Engine: e, Identity: id, Version: version, Log: log, servers: map[string]*agentServer{}, sessions: map[string]string{}}
+}
+
+// URI of a file of a served skill.
+func URI(s engine.Served, file string) string {
+	segs := strings.Split(file, "/")
+	for i, seg := range segs {
+		segs[i] = url.PathEscape(seg)
+	}
+	return "skill://" + s.SourceID + "/" + url.PathEscape(s.Skill.Name) + "/" + strings.Join(segs, "/")
+}
+
+func (d *Delivery) server(agent string) *agentServer {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a, ok := d.servers[agent]; ok {
+		return a
+	}
+	caps := &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{ListChanged: true}}
+	caps.AddExtension(SkillsExtension, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "skills-mcp", Version: d.Version}, &mcp.ServerOptions{Instructions: instructions, Capabilities: caps})
+	a := &agentServer{srv: srv, uris: map[string]string{}}
+	d.servers[agent] = a
+	d.syncLocked(agent, a)
+	return a
+}
+
+// Notify updates the servers of agents whose set changed (engine.OnChange).
+func (d *Delivery) Notify(agents []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, agent := range agents {
+		if a, ok := d.servers[agent]; ok {
+			d.syncLocked(agent, a)
+		}
+	}
+}
+
+// syncLocked replaces the agent's resources with its effective set. The SDK
+// sends list_changed for each Add/Remove call batch.
+func (d *Delivery) syncLocked(agent string, a *agentServer) {
+	want := map[string]string{}
+	files := map[string]fileRef{}
+	for _, s := range d.Engine.For(agent) {
+		for _, f := range s.Skill.Files {
+			u := URI(s, f.Path)
+			// The reader is bound to the commit, so a new commit must
+			// re-register even files whose content did not change.
+			want[u] = s.SHA + ":" + f.SHA256
+			files[u] = fileRef{served: s, path: f.Path, size: f.Size}
+		}
+	}
+	var gone []string
+	for u := range a.uris {
+		if _, ok := want[u]; !ok {
+			gone = append(gone, u)
+		}
+	}
+	if len(gone) > 0 {
+		a.srv.RemoveResources(gone...)
+	}
+	for u, sum := range want {
+		if a.uris[u] == sum {
+			continue
+		}
+		ref := files[u]
+		mime := "text/markdown"
+		if !strings.HasSuffix(ref.path, ".md") {
+			mime = mimeFor(ref.path)
+		}
+		res := &mcp.Resource{URI: u, Name: ref.served.Key() + "/" + ref.path, MIMEType: mime, Size: ref.size}
+		if ref.path == "SKILL.md" {
+			res.Description = ref.served.Skill.Description
+		}
+		a.srv.AddResource(res, d.reader(agent, ref))
+	}
+	a.uris = want
+}
+
+type fileRef struct {
+	served engine.Served
+	path   string
+	size   int64
+}
+
+func mimeFor(p string) string {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".md", ".markdown":
+		return "text/markdown"
+	case ".json":
+		return "application/json"
+	case ".yaml", ".yml":
+		return "application/yaml"
+	case ".py", ".sh", ".ts", ".js", ".go", ".txt", ".toml", ".css", ".html":
+		return "text/plain"
+	}
+	return "application/octet-stream"
+}
+
+// reader serves one file, re-checking at read time that the agent still has
+// the skill at the same commit (a racing change must not leak a removed skill).
+func (d *Delivery) reader(agent string, ref fileRef) mcp.ResourceHandler {
+	return func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		cur, ok := d.lookup(agent, ref.served.Key())
+		if !ok || cur.SHA != ref.served.SHA {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		raw, err := os.ReadFile(filepath.Join(cur.Dir, filepath.FromSlash(ref.path)))
+		if err != nil {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		c := &mcp.ResourceContents{URI: req.Params.URI, MIMEType: mimeFor(ref.path)}
+		if isText(raw) {
+			c.Text = string(raw)
+		} else {
+			c.Blob = raw
+		}
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{c}}, nil
+	}
+}
+
+func isText(b []byte) bool {
+	return bytes.IndexByte(b, 0) < 0 && strings.ToValidUTF8(string(b), "\uFFFD") == string(b)
+}
+
+func (d *Delivery) lookup(agent, key string) (engine.Served, bool) {
+	for _, s := range d.Engine.For(agent) {
+		if s.Key() == key {
+			return s, true
+		}
+	}
+	return engine.Served{}, false
+}
+
+// SkillsList is the SEP-2640 skills/list result for an agent.
+func (d *Delivery) SkillsList(agent string) (map[string]any, error) {
+	skills := []map[string]any{}
+	for _, s := range d.Engine.For(agent) {
+		fm, err := frontMatter(filepath.Join(s.Dir, "SKILL.md"))
+		if err != nil {
+			d.Log.Warn("skip skill with unreadable front matter", "skill", s.Key(), "err", err)
+			continue
+		}
+		var res []map[string]any
+		for _, f := range s.Skill.Files {
+			res = append(res, map[string]any{"uri": URI(s, f.Path), "digest": "sha256:" + f.SHA256, "size": f.Size})
+		}
+		skills = append(skills, map[string]any{"uri": URI(s, "SKILL.md"), "frontmatter": fm, "resources": res})
+	}
+	return map[string]any{"resultType": "complete", "skills": skills}, nil
+}
+
+// frontMatter returns SKILL.md's front matter as a generic map, exactly as
+// a client parsing the file will see it (clients compare the two).
+func frontMatter(p string) (map[string]any, error) {
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
+	s := string(raw)
+	if !strings.HasPrefix(s, "---\n") && !strings.HasPrefix(s, "---\r\n") {
+		return nil, fmt.Errorf("no front matter")
+	}
+	rest := s[strings.Index(s, "\n")+1:]
+	end := -1
+	for i := 0; i < len(rest); {
+		j := strings.Index(rest[i:], "\n")
+		line := rest[i:]
+		if j >= 0 {
+			line = rest[i : i+j]
+		}
+		if strings.TrimRight(line, "\r") == "---" {
+			end = i
+			break
+		}
+		if j < 0 {
+			break
+		}
+		i += j + 1
+	}
+	if end < 0 {
+		return nil, fmt.Errorf("unterminated front matter")
+	}
+	var fm map[string]any
+	if err := yaml.Unmarshal([]byte(rest[:end]), &fm); err != nil {
+		return nil, err
+	}
+	return fm, nil
+}
+
+// Handler returns the /mcp handler. It must run behind the Nebartva
+// middleware so Identity resolves.
+func (d *Delivery) Handler() http.Handler {
+	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		agent := d.Identity(r)
+		if agent == "" {
+			return nil
+		}
+		d.Engine.SeeAgent(r.Context(), agent)
+		return d.server(agent).srv
+	}, &mcp.StreamableHTTPOptions{Logger: d.Log, DisableLocalhostProtection: true})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agent := d.Identity(r)
+		if agent == "" {
+			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			return
+		}
+		// A session belongs to the agent that opened it.
+		if sid := r.Header.Get("Mcp-Session-Id"); sid != "" {
+			d.mu.Lock()
+			owner, ok := d.sessions[sid]
+			d.mu.Unlock()
+			if ok && owner != agent {
+				http.Error(w, "session belongs to another agent", http.StatusForbidden)
+				return
+			}
+		}
+		if r.Method == http.MethodPost {
+			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
+			if err != nil || len(body) > 1<<20 {
+				http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var msg struct {
+				JSONRPC string          `json:"jsonrpc"`
+				ID      json.RawMessage `json:"id"`
+				Method  string          `json:"method"`
+			}
+			if json.Unmarshal(body, &msg) == nil && msg.Method == "skills/list" && msg.JSONRPC == "2.0" && len(msg.ID) > 0 {
+				res, err := d.SkillsList(agent)
+				w.Header().Set("Content-Type", "application/json")
+				if err != nil {
+					json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "skills unavailable"}})
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": res})
+				return
+			}
+		}
+		sdk.ServeHTTP(&sessionRecorder{ResponseWriter: w, d: d, agent: agent}, r)
+	})
+}
+
+// sessionRecorder records the session ID the SDK assigns on initialize.
+type sessionRecorder struct {
+	http.ResponseWriter
+	d     *Delivery
+	agent string
+	done  bool
+}
+
+func (s *sessionRecorder) record() {
+	if s.done {
+		return
+	}
+	s.done = true
+	if sid := s.Header().Get("Mcp-Session-Id"); sid != "" {
+		s.d.mu.Lock()
+		if _, ok := s.d.sessions[sid]; !ok {
+			s.d.sessions[sid] = s.agent
+		}
+		s.d.mu.Unlock()
+	}
+}
+
+func (s *sessionRecorder) WriteHeader(code int) { s.record(); s.ResponseWriter.WriteHeader(code) }
+func (s *sessionRecorder) Write(b []byte) (int, error) {
+	s.record()
+	return s.ResponseWriter.Write(b)
+}
+func (s *sessionRecorder) Flush() {
+	s.record()
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (s *sessionRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
