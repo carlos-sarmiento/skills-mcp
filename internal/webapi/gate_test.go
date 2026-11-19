@@ -45,7 +45,9 @@ func TestGateCheck(t *testing.T) {
 	}{
 		"untrusted peer":   {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1" }, 401},
 		"wrong host":       {func(r *http.Request) { r.Host = "evil.example" }, 401},
-		"agent kind":       {func(r *http.Request) { r.Header.Set("Remote-Kind", "agent") }, 401},
+		"agent, oidc iss":  {func(r *http.Request) { r.Header.Set("Remote-Kind", "agent") }, 401},
+		"human, agent iss": {func(r *http.Request) { r.Header.Set("Remote-Issuer", AgentIssuer) }, 401},
+		"service kind":     {func(r *http.Request) { r.Header.Set("Remote-Kind", "service") }, 401},
 		"wrong issuer":     {func(r *http.Request) { r.Header.Set("Remote-Issuer", "https://other") }, 401},
 		"no session":       {func(r *http.Request) { r.Header.Del("Remote-Session") }, 401},
 		"bearer present":   {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 401},
@@ -63,11 +65,81 @@ func TestGateCheck(t *testing.T) {
 	}
 }
 
+// agentReq is what the gateway sends for an agent's isolated browser with an
+// approved proxy.domain_access grant.
+func agentReq(method, path string, mut func(*http.Request)) *http.Request {
+	return req(method, path, func(r *http.Request) {
+		r.Header.Set("Remote-Kind", "agent")
+		r.Header.Set("Remote-Issuer", AgentIssuer)
+		r.Header.Set("Remote-User", "felix")
+		r.Header.Set("Remote-Session", "agent-sess")
+		r.Header.Set("Remote-Groups", "admins")
+		r.Header.Del("Remote-Name")
+		if mut != nil {
+			mut(r)
+		}
+	})
+}
+
+// An agent browser session reads like a person (same groups rule, its own
+// audit identity) and can change nothing, even with a valid token.
+func TestAgentBrowserReadsOnly(t *testing.T) {
+	g := gate()
+	h, st := g.Check(agentReq("GET", "/", nil))
+	if st != 0 || h.Principal() != "agent:felix" {
+		t.Fatalf("agent = %+v %d", h, st)
+	}
+	if _, st := g.Check(agentReq("GET", "/", func(r *http.Request) { r.Header.Set("Remote-Groups", "staff") })); st != 403 {
+		t.Fatalf("agent outside allowed groups = %d", st)
+	}
+	if _, st := g.Check(agentReq("GET", "/", func(r *http.Request) { r.Header.Set("Agent-Session", "x") })); st != 401 {
+		t.Fatalf("agent with a machine credential = %d", st)
+	}
+	person := Human{Kind: "human", Issuer: g.Issuer, Subject: "felix", Session: "agent-sess"}
+	if g.Token(h) == g.Token(person) {
+		t.Fatal("agent and person with the same subject and session share a CSRF token")
+	}
+	api := &API{Admin: &admin.Service{}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	srv := api.Handler()
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, agentReq("GET", "/api/session", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), g.Token(h)) {
+		t.Fatalf("agent session = %d %s", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, agentReq("HEAD", "/api/session", nil))
+	if w.Code != 200 {
+		t.Fatalf("agent HEAD = %d", w.Code)
+	}
+	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
+		for _, p := range []string{"/api/agents", "/api/sources/kit/approve", "/api/sources/kit"} {
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, agentReq(m, p, func(r *http.Request) {
+				r.Header.Set("Origin", "https://skills.example.com")
+				r.Header.Set(CSRFHeader, g.Token(h))
+			}))
+			if w.Code != 403 || !strings.Contains(w.Body.String(), "read_only") {
+				t.Errorf("agent %s %s = %d %s", m, p, w.Code, w.Body)
+			}
+		}
+	}
+	// The same write from a person with a valid token reaches the handler
+	// (empty agent ID is a 400), so the 403 above is the agent rule.
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, req("POST", "/api/agents", func(r *http.Request) {
+		r.Header.Set("Origin", "https://skills.example.com")
+		r.Header.Set(CSRFHeader, g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-1"}))
+	}))
+	if w.Code != 400 {
+		t.Fatalf("person write = %d", w.Code)
+	}
+}
+
 func TestWritesNeedCSRFAndOrigin(t *testing.T) {
 	g := gate()
 	api := &API{Admin: &admin.Service{}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h := api.Handler()
-	tok := g.Token(Human{Subject: "carlos-sub", Session: "sess-1"})
+	tok := g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-1"})
 	do := func(mut func(*http.Request)) int {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req("POST", "/api/agents", mut))
@@ -86,7 +158,7 @@ func TestWritesNeedCSRFAndOrigin(t *testing.T) {
 	}); c != 403 {
 		t.Fatalf("cross-site = %d", c)
 	}
-	other := g.Token(Human{Subject: "carlos-sub", Session: "sess-2"})
+	other := g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-2"})
 	if c := do(func(r *http.Request) {
 		r.Header.Set("Origin", "https://skills.example.com")
 		r.Header.Set(CSRFHeader, other)

@@ -1,8 +1,15 @@
 # Browser API
 
 The admin UI calls these routes on the same origin. forward-auth
-gateway supplies the human identity; the
-service admits only members of `browser.allowed_groups`. Every response has
+gateway supplies the identity: a person
+(`Remote-Kind: human` from `browser.issuer`) or an agent's isolated browser
+holding an approved `proxy.domain_access` grant (`Remote-Kind: agent`,
+issuer `nebartva`, which the gateway sends as a member of `admins`). Both
+must be members of `browser.allowed_groups`. An agent session can only read:
+every write from it gets 403 `read_only`, even with a valid token, because
+changes go through the admin MCP under a finite `skills-mcp.admin` grant and
+only people approve flagged commits. The audit log records
+`human:<subject>` or `agent:<id>`. Every response has
 `Cache-Control: no-store`.
 
 Writes (POST, PUT, DELETE) need `Origin: https://skills.example.com` and the
@@ -12,8 +19,8 @@ write automatically.
 
 Errors are `{"error":{"code":"…","message":"…"}}`. `message` is written for
 people and can be shown as is. Codes: `invalid` (400), `not_found` (404),
-`authentication_required` (401), `group_not_allowed` (403), `csrf_failed`
-(403), `timeout` (504), `internal` (500).
+`authentication_required` (401), `group_not_allowed` (403), `read_only`
+(403, agent sessions), `csrf_failed` (403), `timeout` (504), `internal` (500).
 
 Times are RFC 3339 strings; the zero time `0001-01-01T00:00:00Z` means never.
 

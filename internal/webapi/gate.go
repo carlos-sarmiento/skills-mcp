@@ -1,6 +1,7 @@
 // Package webapi is the browser side: the admin UI (embedded static files)
 // and its JSON API under /api, behind a forward-auth
-// gateway (OIDC human, allowed groups, CSRF).
+// gateway (gateway identity, allowed groups,
+// CSRF).
 package webapi
 
 import (
@@ -28,6 +29,14 @@ var (
 
 var machineCredentialHeaders = []string{"Authorization", "Agent-Session", "Nebartva-Request"}
 
+// AgentIssuer is the issuer the gateway asserts for an agent's isolated
+// browser holding an approved proxy.domain_access grant (kind "agent", the
+// agent ID as subject). Such a session may read everything a person in the
+// same groups can, and change nothing: changes go
+// through the admin MCP under a finite skills-mcp.admin grant, and only
+// people approve flagged commits.
+const AgentIssuer = "nebartva"
+
 // Gate checks the gateway identity of browser requests.
 type Gate struct {
 	Host          string
@@ -38,13 +47,19 @@ type Gate struct {
 	CSRFKey       []byte
 }
 
-// Human is a verified operator.
+// Human is a verified browser user: a person (kind "human") or an agent's
+// read-only browser session (kind "agent").
 type Human struct {
-	Subject, Session, Name string
+	Kind, Issuer, Subject, Session, Name string
 }
 
-// Principal is the audit identity.
-func (h Human) Principal() string { return "human:" + h.Subject }
+// Principal is the audit identity: "human:<sub>" or "agent:<id>".
+func (h Human) Principal() string {
+	if h.Kind == "agent" {
+		return "agent:" + h.Subject
+	}
+	return "human:" + h.Subject
+}
 
 type humanKey struct{}
 
@@ -96,8 +111,8 @@ func displayName(h http.Header) string {
 	return n
 }
 
-// Check returns the verified human, or the status to answer (401 for a
-// broken gateway contract, 403 for a human in no allowed group).
+// Check returns the verified user, or the status to answer (401 for a
+// broken gateway contract, 403 for a user in no allowed group).
 func (g *Gate) Check(r *http.Request) (Human, int) {
 	ap, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil || !slices.Contains(g.Proxies, ap.Addr().Unmap()) || !strings.EqualFold(r.Host, g.Host) {
@@ -108,10 +123,11 @@ func (g *Gate) Check(r *http.Request) (Human, int) {
 			return Human{}, http.StatusUnauthorized
 		}
 	}
-	if single(r.Header, "Remote-Kind") != "human" || single(r.Header, "Remote-Issuer") != g.Issuer {
+	kind, issuer := single(r.Header, "Remote-Kind"), single(r.Header, "Remote-Issuer")
+	if !(kind == "human" && issuer == g.Issuer) && !(kind == "agent" && issuer == AgentIssuer) {
 		return Human{}, http.StatusUnauthorized
 	}
-	h := Human{Subject: single(r.Header, "Remote-User"), Session: single(r.Header, "Remote-Session")}
+	h := Human{Kind: kind, Issuer: issuer, Subject: single(r.Header, "Remote-User"), Session: single(r.Header, "Remote-Session")}
 	if h.Subject == "" || h.Session == "" {
 		return Human{}, http.StatusUnauthorized
 	}
@@ -120,7 +136,7 @@ func (g *Gate) Check(r *http.Request) (Human, int) {
 		return Human{}, http.StatusUnauthorized
 	}
 	if !slices.ContainsFunc(groups, func(x string) bool { return slices.Contains(g.AllowedGroups, x) }) {
-		return Human{Subject: h.Subject}, http.StatusForbidden
+		return Human{Kind: kind, Subject: h.Subject}, http.StatusForbidden
 	}
 	h.Name = displayName(r.Header)
 	return h, 0
@@ -129,7 +145,7 @@ func (g *Gate) Check(r *http.Request) (Human, int) {
 // Token is the CSRF token bound to origin, issuer, subject and session.
 func (g *Gate) Token(h Human) string {
 	m := hmac.New(sha256.New, g.CSRFKey)
-	m.Write([]byte("skills-mcp-csrf/v1\x00" + g.Origin + "\x00" + g.Issuer + "\x00" + h.Subject + "\x00" + h.Session))
+	m.Write([]byte("skills-mcp-csrf/v2\x00" + g.Origin + "\x00" + h.Kind + "\x00" + h.Issuer + "\x00" + h.Subject + "\x00" + h.Session))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
@@ -146,8 +162,9 @@ func (g *Gate) ValidWrite(r *http.Request, h Human) bool {
 	return t != "" && hmac.Equal([]byte(t), []byte(g.Token(h)))
 }
 
-// Wrap guards next: identity on every request, CSRF on every write, and
-// no-store plus security headers on every response.
+// Wrap guards next: identity on every request, no writes from agent
+// sessions, CSRF on every other write, and no-store plus security headers on
+// every response.
 func (g *Gate) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
@@ -166,7 +183,12 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "authentication_required", "Sign in through the gateway.")
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && !g.ValidWrite(r, h) {
+		write := r.Method != http.MethodGet && r.Method != http.MethodHead
+		if write && h.Kind == "agent" {
+			writeError(w, http.StatusForbidden, "read_only", "An agent's browser session can only read. Make changes through the skills-mcp admin tools.")
+			return
+		}
+		if write && !g.ValidWrite(r, h) {
 			writeError(w, http.StatusForbidden, "csrf_failed", "The request failed the CSRF or origin check. Reload the page and try again.")
 			return
 		}
