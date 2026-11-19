@@ -9,7 +9,8 @@ export type SkillView = {
   name: string;
   description: string;
   dir: string;
-  hidden: boolean;
+  category: string;
+  tags: string[];
   files: SkillFile[];
 };
 export type Finding = { file: string; category: string; evidence: string; explanation: string };
@@ -29,6 +30,8 @@ export type Source = {
   approved_by?: string;
   last_poll_at: string;
   last_sync_at: string;
+  commit_at: string;
+  poll_every_seconds: number;
   last_error: string;
   skills: SkillView[];
   scan?: { model: string; results: ScanResult[] };
@@ -49,7 +52,8 @@ export type MatrixSkill = {
   source: string;
   name: string;
   description: string;
-  hidden: boolean;
+  category: string;
+  tags: string[] | null;
   serving: boolean;
   status: SourceStatus;
 };
@@ -145,8 +149,6 @@ export const api = {
   rescan: (id: string) =>
     request<{ source: Source }>('POST', `/api/sources/${enc(id)}/rescan`, {}).then((r) => r.source),
   matrix: () => request<Matrix>('GET', '/api/matrix'),
-  setHidden: (source: string, name: string, hidden: boolean) =>
-    request<void>('PUT', `/api/skills/${enc(source)}/${enc(name)}/hidden`, { hidden }),
   file: (source: string, name: string, path: string) =>
     request<SkillFileContent>(
       'GET',

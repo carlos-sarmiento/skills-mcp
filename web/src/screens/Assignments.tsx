@@ -3,13 +3,15 @@ import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Table, pixel, type TableColumn } from '@astryxdesign/core/Table';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { Switch } from '@astryxdesign/core/Switch';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Token } from '@astryxdesign/core/Token';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Link } from '@astryxdesign/core/Link';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { api, errorMessage, type Matrix, type MatrixSkill } from '../api';
 import { StatusBadge } from '../components/StatusBadge';
+import { orderAgents, pillColor, prettyLabel, splitAgent } from '../format';
 import { ErrorBanner } from '../components/ErrorBanner';
 import type { ReaderTarget } from '../components/SkillReader';
 
@@ -32,7 +34,12 @@ export function filterSkills(skills: MatrixSkill[], query: string): MatrixSkill[
   const q = query.trim().toLowerCase();
   if (!q) return sortSkills(skills);
   return sortSkills(skills).filter(
-    (s) => s.name.toLowerCase().includes(q) || s.source.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
+    (s) =>
+      s.name.toLowerCase().includes(q) ||
+      s.source.toLowerCase().includes(q) ||
+      s.description.toLowerCase().includes(q) ||
+      s.category.toLowerCase().includes(q) ||
+      (s.tags ?? []).some((t) => t.toLowerCase().includes(q)),
   );
 }
 
@@ -74,16 +81,6 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
     }
   };
 
-  const setHidden = async (s: MatrixSkill, hidden: boolean) => {
-    setError(null);
-    try {
-      await api.setHidden(s.source, s.name, hidden);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-    load();
-  };
-
   const rows = useMemo(() => (matrix ? (filterSkills(matrix.skills, query) as Row[]) : []), [matrix, query]);
 
   const columns = useMemo<TableColumn<Row>[]>(() => {
@@ -92,48 +89,66 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
       {
         key: 'name',
         header: 'Skill',
-        width: pixel(420),
+        width: pixel(240),
         renderCell: (s) => (
-          <VStack gap={0.5}>
-            <Link
-              weight="semibold"
-              label={`Read ${s.name}`}
-              onClick={() => onOpenSkill({ source: s.source, name: s.name, description: s.description })}
+          <div className="skill-cell">
+            <Collapsible
+              defaultIsOpen={false}
+              chevronPosition="start"
+              trigger={
+                <span className="skill-name" title={s.name}>
+                  {s.name}
+                </span>
+              }
             >
-              {s.name}
-            </Link>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {s.source} · {s.description}
-            </Text>
-          </VStack>
+              <VStack gap={1}>
+                <Text type="supporting" color="secondary">
+                  {s.description}
+                </Text>
+                <Link label={'Read ' + s.name} onClick={() => onOpenSkill({ source: s.source, name: s.name, description: s.description })}>
+                  Read skill
+                </Link>
+              </VStack>
+            </Collapsible>
+          </div>
         ),
       },
       {
-        key: 'status',
+        key: 'source',
         header: 'Source',
-        width: pixel(130),
-        renderCell: (s) => <StatusBadge status={s.status} />,
+        width: pixel(150),
+        renderCell: (s) => (s.status === 'serving' ? <Text type="body">{s.source}</Text> : (
+          <HStack gap={1} vAlign="center">
+            <Text type="body">{s.source}</Text>
+            <StatusBadge status={s.status} />
+          </HStack>
+        )),
       },
       {
-        key: 'hidden',
-        header: 'Hidden',
-        width: pixel(90),
+        key: 'category',
+        header: 'Category',
+        width: pixel(190),
+        renderCell: (s) => (s.category ? <Token size="sm" color={pillColor(s.category)} label={prettyLabel(s.category)} /> : null),
+      },
+      {
+        key: 'tags',
+        header: 'Tags',
+        width: pixel(170),
         renderCell: (s) => (
-          <Switch
-            label={`Hide ${s.name}`}
-            isLabelHidden
-            value={s.hidden}
-            onChange={(v) => void setHidden(s, v)}
-          />
+          <HStack gap={1} wrap="wrap">
+            {(s.tags ?? []).map((t) => (
+              <Token key={t} size="sm" color={pillColor(t)} label={t} />
+            ))}
+          </HStack>
         ),
       },
     ];
-    for (const agent of matrix.agents) {
+    for (const agent of orderAgents(matrix.agents)) {
       const assigned = new Set(matrix.cells[agent] ?? []);
       cols.push({
         key: 'agent:' + agent,
-        header: agent,
-        width: pixel(90),
+        header: <AgentHeader id={agent} />,
+        width: pixel(96),
         align: 'center',
         renderCell: (s) => (
           <CheckboxInput
@@ -156,8 +171,8 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
         <VStack gap={1}>
           <Heading level={1}>Assignments</Heading>
           <Text type="body" color="secondary">
-            Tick a box to give a skill to an agent. Agents see the change right away. Hidden skills and skills from a source that
-            serves nothing are not given to anyone.
+            Tick a box to give a skill to an agent or one of its profiles. Agents see the change right away. Skills from a source
+            that serves nothing (flagged or not scanned yet) are not given to anyone.
           </Text>
         </VStack>
       </HStack>
@@ -165,7 +180,7 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
       {!matrix && !error && <Spinner label="Loading assignments" />}
       {matrix && (
         <>
-          <TextInput label="Find a skill" value={query} onChange={setQuery} hasClear placeholder="Name, source or description" />
+          <TextInput label="Find a skill" value={query} onChange={setQuery} hasClear placeholder="Name, source, category, tag or description" />
           {matrix.agents.length === 0 ? (
             <EmptyState
               title="No agents yet"
@@ -178,6 +193,19 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
           )}
         </>
       )}
+    </VStack>
+  );
+}
+
+// AgentHeader shows a profile column as "doc-review" under its agent, so it
+// reads as part of that agent.
+function AgentHeader({ id }: { id: string }) {
+  const { agent, profile } = splitAgent(id);
+  if (!profile) return <>{agent}</>;
+  return (
+    <VStack gap={0}>
+      <Text type="supporting" color="secondary">{agent}@</Text>
+      <span>{profile}</span>
     </VStack>
   );
 }

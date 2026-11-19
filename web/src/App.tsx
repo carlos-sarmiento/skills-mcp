@@ -6,14 +6,16 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { loadSession, errorMessage, type Session } from './api';
 import { Assignments } from './screens/Assignments';
+import { Dashboard } from './screens/Dashboard';
 import { Sources } from './screens/Sources';
 import { Agents } from './screens/Agents';
 import { Activity } from './screens/Activity';
 import { SkillReader, type ReaderTarget } from './components/SkillReader';
 import { ErrorBanner } from './components/ErrorBanner';
 
-export type Route = 'assignments' | 'sources' | 'agents' | 'activity';
+export type Route = 'status' | 'assignments' | 'sources' | 'agents' | 'activity';
 const ROUTES: { id: Route; label: string; icon: string }[] = [
+  { id: 'status', label: 'Status', icon: 'home' },
   { id: 'assignments', label: 'Assignments', icon: 'grid' },
   { id: 'sources', label: 'Sources', icon: 'folder' },
   { id: 'agents', label: 'Agents', icon: 'user' },
@@ -22,7 +24,7 @@ const ROUTES: { id: Route; label: string; icon: string }[] = [
 
 export function routeFromHash(hash: string): Route {
   const id = hash.replace(/^#\/?/, '');
-  return (ROUTES.find((r) => r.id === id)?.id ?? 'assignments') as Route;
+  return (ROUTES.find((r) => r.id === id)?.id ?? 'status') as Route;
 }
 
 export function App() {
@@ -67,6 +69,7 @@ export function App() {
       {!session && !error && <Spinner label="Signing in" />}
       {session && (
         <>
+          {route === 'status' && <Dashboard selfSubject={session.subject} />}
           {route === 'assignments' && <Assignments onOpenSkill={setReader} />}
           {route === 'sources' && <Sources onOpenSkill={setReader} />}
           {route === 'agents' && <Agents />}

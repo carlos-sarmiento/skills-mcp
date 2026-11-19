@@ -102,7 +102,7 @@ func read(dir string, isSkill map[string]bool) (Skill, error) {
 	if err != nil {
 		return Skill{}, err
 	}
-	sk := Skill{Name: name, Description: desc}
+	sk := Skill{Name: name, Description: desc, Tags: Tags(raw)}
 	var total int64
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -143,6 +143,62 @@ func read(dir string, isSkill map[string]bool) (Skill, error) {
 	}
 	sort.Slice(sk.Files, func(i, j int) bool { return sk.Files[i].Path < sk.Files[j].Path })
 	return sk, nil
+}
+
+// MaxTags bounds the tags kept per skill.
+const MaxTags = 12
+
+var tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,39}$`)
+
+// Tags returns a SKILL.md's optional labels, best effort: "tags",
+// "categories" or "category" at the top level of the front matter or under
+// "metadata". They only decorate the admin UI, so anything malformed is
+// ignored rather than failing discovery.
+func Tags(raw []byte) []string {
+	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
+	m := frontMatter.FindSubmatch(raw)
+	if m == nil {
+		return nil
+	}
+	var fm map[string]any
+	if yaml.Unmarshal(m[1], &fm) != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	one := func(s string) {
+		s = strings.TrimSpace(s)
+		if tagRe.MatchString(s) && !seen[strings.ToLower(s)] && len(out) < MaxTags {
+			seen[strings.ToLower(s)] = true
+			out = append(out, s)
+		}
+	}
+	add := func(v any) {
+		switch x := v.(type) {
+		case string:
+			for _, p := range strings.Split(x, ",") {
+				one(p)
+			}
+		case []any:
+			for _, e := range x {
+				if s, ok := e.(string); ok {
+					one(s)
+				}
+			}
+		}
+	}
+	look := func(mm map[string]any) {
+		for _, k := range []string{"category", "categories", "tags"} {
+			if v, ok := mm[k]; ok {
+				add(v)
+			}
+		}
+	}
+	look(fm)
+	if md, ok := fm["metadata"].(map[string]any); ok {
+		look(md)
+	}
+	return out
 }
 
 // ParseFrontMatter returns the name and description of a SKILL.md.

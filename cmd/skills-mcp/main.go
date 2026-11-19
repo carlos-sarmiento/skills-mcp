@@ -119,6 +119,9 @@ func run(configPath string, log *slog.Logger) error {
 		return nr.Middleware(authorizer, nr.MiddlewareOptions{Resolve: resolve, RejectOtherCredentials: true, Render: nr.JSONRPCRenderer})
 	}
 	mux.Handle("/mcp", mcpMW(auth.DeliveryRoute)(acceptStreamable(deliv.Handler())))
+	// A profile of an agent ("<agent>@<profile>", Ilekun per_profile
+	// isolation) is its own agent here, sharing servers and sessions.
+	mux.Handle("/mcp/p/{profile}", mcpMW(auth.DeliveryRoute)(acceptStreamable(deliv.HandlerFor(auth.ProfileAgent))))
 	mux.Handle("/mcp/admin", mcpMW(auth.AdminRoute)(acceptStreamable(adminHTTP)))
 	nr.RegisterCallbacks(mux, cfg.Nebartva, policy, nil)
 	health := func(w http.ResponseWriter, r *http.Request) {

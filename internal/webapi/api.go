@@ -68,9 +68,6 @@ type (
 	approveBody struct {
 		Commit string `json:"commit"`
 	}
-	hiddenBody struct {
-		Hidden bool `json:"hidden"`
-	}
 	agentBody struct {
 		ID string `json:"id"`
 	}
@@ -181,18 +178,6 @@ func (a *API) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, m)
-	})
-	h("PUT /api/skills/{source}/{name}/hidden", func(w http.ResponseWriter, r *http.Request, by string) {
-		var in hiddenBody
-		if err := decode(r, &in); err != nil {
-			a.fail(w, err)
-			return
-		}
-		if err := a.Admin.SetHidden(r.Context(), by, r.PathValue("source")+"/"+r.PathValue("name"), in.Hidden); err != nil {
-			a.fail(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	h("GET /api/skills/{source}/{name}/file", func(w http.ResponseWriter, r *http.Request, _ string) {
 		f, err := a.Admin.ReadFile(r.Context(), r.PathValue("source")+"/"+r.PathValue("name"), r.URL.Query().Get("path"))

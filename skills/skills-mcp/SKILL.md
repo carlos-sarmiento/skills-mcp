@@ -29,8 +29,12 @@ Request through Nebartva with payload `{"resource":"skills-mcp"}`:
   sources are on git.example.com and are checked every 5 minutes; `github`
   sources are checked every 6 hours and every new commit is safety-scanned.
 - **Skill key**: `<source>/<name>`, for example `kit/co-development`.
-- A skill reaches an agent only when it is assigned, not hidden, and its source
-  is serving. Assignments live in the service's database, not in git.
+- A skill reaches an agent only when it is assigned and its source is serving.
+  Assignments live in the service's database, not in git.
+- **Profile**: an agent's Ilekun profile is its own agent here,
+  `<agent>@<profile>` (for example `adrianne@doc-review`), with its own
+  assignments. Sessions on that profile get only its skills when the Ilekun
+  server entry uses `per_profile` isolation.
 - **Flagged**: if the scan flags any skill in a GitHub commit, the whole
   repository stops serving (no fallback to an older commit) and a Herald
   `skill_repo.flagged` event is sent. The owner decides whether to approve that
@@ -47,8 +51,8 @@ Give an agent a skill:
 3. `get_agent_skills` to confirm it is in `served`.
 
 Find out why an agent lacks a skill: `get_agent_skills` shows `assigned` and
-`served`. Assigned but not served means the skill is hidden
-(`set_skill_hidden`) or its source is not serving (`get_source`: look at
+`served`. Assigned but not served means its source is not serving
+(`get_source`: look at
 `status`, `last_error`, `scan_error`).
 
 Add a repository:

@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -60,7 +61,7 @@ var ErrInvalid = errors.New("invalid request")
 var (
 	idRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}$`)
-	agentRe  = regexp.MustCompile(`^[A-Za-z0-9._:@-]{1,128}$`)
+	agentRe  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}(@[a-z0-9][a-z0-9-]{0,31})?$`)
 )
 
 func invalid(format string, a ...any) error {
@@ -399,7 +400,12 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 	if head == st.HeadSHA {
 		// Same head; a scan may still be pending from a restart.
 		e.Store.MarkPolled(ctx, src.ID, "")
-		if c, err := e.Store.GetCommit(ctx, src.ID, head); err == nil && c.ScanState == ScanPending {
+		c, err := e.Store.GetCommit(ctx, src.ID, head)
+		if err == nil && c.CommittedAt.IsZero() {
+			// Synced before commit dates and tags were recorded.
+			e.backfill(ctx, src, head)
+		}
+		if err == nil && c.ScanState == ScanPending {
 			return SyncResult{HeadSHA: head, Changed: e.scanCommit(ctx, src, head)}
 		}
 		return SyncResult{HeadSHA: head}
@@ -421,7 +427,11 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 	if src.Kind == KindGitHub {
 		state = ScanPending
 	}
-	if err := e.Store.RecordCommit(ctx, src.ID, sha, state, skills); err != nil {
+	committedAt, err := e.Git.CommitTime(ctx, src.ID, sha)
+	if err != nil {
+		e.Log.Warn("commit date", "source", src.ID, "commit", sha, "err", err)
+	}
+	if err := e.Store.RecordCommit(ctx, src.ID, sha, state, committedAt, skills); err != nil {
 		return SyncResult{Err: err}
 	}
 	e.Store.Audit(ctx, "system", "sync", map[string]any{"source": src.ID, "commit": sha, "skills": len(skills)})
@@ -438,6 +448,37 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 	return SyncResult{HeadSHA: sha, Changed: true}
 }
 
+// backfill records what commits synced by an older version lack: the commit
+// date and each skill's tags, re-read from the snapshot. The skills
+// themselves are unchanged, so nothing is rescanned.
+func (e *Engine) backfill(ctx context.Context, src store.Source, sha string) {
+	at, err := e.Git.CommitTime(ctx, src.ID, sha)
+	if err != nil {
+		e.Log.Warn("backfill commit date", "source", src.ID, "commit", sha, "err", err)
+		return
+	}
+	dir, err := e.Git.Snapshot(ctx, src.ID, sha)
+	if err != nil {
+		e.Log.Warn("backfill snapshot", "source", src.ID, "commit", sha, "err", err)
+		return
+	}
+	found, err := discover.Find(dir, src.Subdir)
+	if err != nil {
+		e.Log.Warn("backfill discover", "source", src.ID, "commit", sha, "err", err)
+		return
+	}
+	for _, sk := range found {
+		if err := e.Store.SetSkillTags(ctx, src.ID, sha, sk.Name, sk.Tags); err != nil {
+			e.Log.Warn("backfill tags", "source", src.ID, "skill", sk.Name, "err", err)
+			return
+		}
+	}
+	// Last, so a failure above is retried on the next poll.
+	if err := e.Store.SetCommittedAt(ctx, src.ID, sha, at); err != nil {
+		e.Log.Warn("backfill commit date", "source", src.ID, "commit", sha, "err", err)
+	}
+}
+
 // scanCommit scans every skill of a GitHub commit and records the result.
 // It reports whether the commit's state changed. Callers hold the source lock.
 func (e *Engine) scanCommit(ctx context.Context, src store.Source, sha string) bool {
@@ -450,7 +491,7 @@ func (e *Engine) scanCommit(ctx context.Context, src store.Source, sha string) b
 	report := scan.Report{Model: e.ScanModel}
 	var failure error
 	for _, sk := range skills {
-		text, tooLarge, err := scan.Review(dir, sk)
+		parts, tooLarge, err := scan.Review(dir, sk)
 		if err != nil {
 			failure = err
 			break
@@ -459,23 +500,30 @@ func (e *Engine) scanCommit(ctx context.Context, src store.Source, sha string) b
 			report.Results = append(report.Results, scan.TooLarge(sk.Name))
 			continue
 		}
-		var r scan.Result
-		for attempt := 0; attempt < 3; attempt++ {
-			r, err = e.Scanner.Skill(ctx, sk.Name, text)
-			if err == nil {
+		var results []scan.Result
+		for i, text := range parts {
+			var r scan.Result
+			for attempt := 0; attempt < 3; attempt++ {
+				r, err = e.Scanner.Skill(ctx, sk.Name, text)
+				if err == nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return false
+				case <-time.After(time.Duration(attempt+1) * 5 * time.Second):
+				}
+			}
+			if err != nil {
+				failure = fmt.Errorf("skill %s part %d of %d: %w", sk.Name, i+1, len(parts), err)
 				break
 			}
-			select {
-			case <-ctx.Done():
-				return false
-			case <-time.After(time.Duration(attempt+1) * 5 * time.Second):
-			}
+			results = append(results, r)
 		}
-		if err != nil {
-			failure = fmt.Errorf("skill %s: %w", sk.Name, err)
+		if failure != nil {
 			break
 		}
-		report.Results = append(report.Results, r)
+		report.Results = append(report.Results, scan.Merge(sk.Name, results))
 	}
 	if failure != nil {
 		rep, _ := json.Marshal(map[string]string{"error": failure.Error()})
@@ -601,6 +649,8 @@ type SourceView struct {
 	ApprovedBy string       `json:"approved_by,omitempty"`
 	LastPollAt time.Time    `json:"last_poll_at"`
 	LastSyncAt time.Time    `json:"last_sync_at"`
+	CommitAt   time.Time    `json:"commit_at"`
+	PollEvery  int64        `json:"poll_every_seconds"`
 	LastError  string       `json:"last_error"`
 	Skills     []SkillView  `json:"skills"`
 	Scan       *scan.Report `json:"scan,omitempty"`
@@ -613,7 +663,8 @@ type SkillView struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
 	Dir         string       `json:"dir"`
-	Hidden      bool         `json:"hidden"`
+	Category    string       `json:"category"`
+	Tags        []string     `json:"tags"`
 	Files       []store.File `json:"files"`
 }
 
@@ -623,13 +674,9 @@ func (e *Engine) Sources(ctx context.Context) ([]SourceView, error) {
 	if err != nil {
 		return nil, err
 	}
-	hidden, err := e.Store.Hidden(ctx)
-	if err != nil {
-		return nil, err
-	}
 	out := make([]SourceView, 0, len(srcs))
 	for _, s := range srcs {
-		v, err := e.view(ctx, s, hidden)
+		v, err := e.view(ctx, s)
 		if err != nil {
 			return nil, err
 		}
@@ -644,25 +691,21 @@ func (e *Engine) Source(ctx context.Context, id string) (SourceView, error) {
 	if err != nil {
 		return SourceView{}, err
 	}
-	hidden, err := e.Store.Hidden(ctx)
-	if err != nil {
-		return SourceView{}, err
-	}
-	return e.view(ctx, s, hidden)
+	return e.view(ctx, s)
 }
 
-func (e *Engine) view(ctx context.Context, s store.Source, hidden map[string]map[string]bool) (SourceView, error) {
+func (e *Engine) view(ctx context.Context, s store.Source) (SourceView, error) {
 	st, err := e.Store.GetState(ctx, s.ID)
 	if err != nil {
 		return SourceView{}, err
 	}
 	v := SourceView{ID: s.ID, Kind: s.Kind, URL: s.URL, Branch: s.Branch, Subdir: s.Subdir, HasToken: s.HasToken(),
-		HeadSHA: st.HeadSHA, LastPollAt: st.LastPollAt, LastSyncAt: st.LastSyncAt, LastError: st.LastError, Skills: []SkillView{}}
+		HeadSHA: st.HeadSHA, PollEvery: int64(e.PollEvery[s.Kind] / time.Second), LastPollAt: st.LastPollAt, LastSyncAt: st.LastSyncAt, LastError: st.LastError, Skills: []SkillView{}}
 	var head *store.Commit
 	if st.HeadSHA != "" {
 		if c, err := e.Store.GetCommit(ctx, s.ID, st.HeadSHA); err == nil {
 			head = &c
-			v.ScanState, v.ApprovedBy = c.ScanState, c.ApprovedBy
+			v.ScanState, v.ApprovedBy, v.CommitAt = c.ScanState, c.ApprovedBy, c.CommittedAt
 			if c.ScanReport != "" {
 				var r scan.Report
 				if json.Unmarshal([]byte(c.ScanReport), &r) == nil && r.Results != nil {
@@ -679,7 +722,12 @@ func (e *Engine) view(ctx context.Context, s store.Source, hidden map[string]map
 			return SourceView{}, err
 		}
 		for _, sk := range skills {
-			v.Skills = append(v.Skills, SkillView{Key: s.ID + "/" + sk.Name, Name: sk.Name, Description: sk.Description, Dir: sk.Dir, Hidden: hidden[s.ID][sk.Name], Files: sk.Files})
+			tags := sk.Tags
+			if tags == nil {
+				tags = []string{}
+			}
+			v.Skills = append(v.Skills, SkillView{Key: s.ID + "/" + sk.Name, Name: sk.Name, Description: sk.Description, Dir: sk.Dir,
+				Category: Category(s.Subdir, sk.Dir), Tags: tags, Files: sk.Files})
 		}
 	}
 	v.Status = Status(s.Kind, st, head)
@@ -687,8 +735,31 @@ func (e *Engine) view(ctx context.Context, s store.Source, hidden map[string]map
 	return v, nil
 }
 
-// served returns every skill currently servable (serving commit, not
-// hidden), keyed by "<source>/<name>".
+// Category is the folder a skill is filed under: the first directory of its
+// path below the source's subdir, when the skill is not at the top level
+// itself. "kit" files skills as <category>/<skill>; a flat repo has none.
+func Category(subdir, dir string) string {
+	sub := strings.Trim(path.Clean("/"+subdir), "/")
+	rel := strings.Trim(dir, "/")
+	if sub != "" {
+		if rel != sub && !strings.HasPrefix(rel, sub+"/") {
+			return ""
+		}
+		rel = strings.TrimPrefix(strings.TrimPrefix(rel, sub), "/")
+	}
+	// A conventional "skills/" folder holds skills; it is not a category.
+	if after, ok := strings.CutPrefix(rel, "skills/"); ok {
+		rel = after
+	}
+	first, rest, ok := strings.Cut(rel, "/")
+	if !ok || rest == "" {
+		return ""
+	}
+	return first
+}
+
+// served returns every skill currently servable (from a serving commit),
+// keyed by "<source>/<name>".
 func (e *Engine) served(ctx context.Context) (map[string]Served, error) {
 	views, err := e.Sources(ctx)
 	if err != nil {
@@ -703,14 +774,7 @@ func (e *Engine) served(ctx context.Context) (map[string]Served, error) {
 		if err != nil {
 			return nil, err
 		}
-		hidden := map[string]bool{}
-		for _, sv := range v.Skills {
-			hidden[sv.Name] = sv.Hidden
-		}
 		for _, sk := range skills {
-			if hidden[sk.Name] {
-				continue
-			}
 			s := Served{SourceID: v.ID, SHA: v.ServingSHA, Skill: sk, Dir: filepath.Join(e.Git.SnapshotDir(v.ID, v.ServingSHA), filepath.FromSlash(sk.Dir))}
 			out[s.Key()] = s
 		}
@@ -892,23 +956,6 @@ func (e *Engine) knownSkills(ctx context.Context, pairs [][2]string) error {
 	if len(missing) > 0 {
 		return invalid("unknown skills: %s", strings.Join(missing, ", "))
 	}
-	return nil
-}
-
-// SetHidden hides or shows a skill for everyone.
-func (e *Engine) SetHidden(ctx context.Context, key string, hidden bool, by string) error {
-	s, n, err := ParseKey(key)
-	if err != nil {
-		return err
-	}
-	if err := e.knownSkills(ctx, [][2]string{{s, n}}); err != nil {
-		return err
-	}
-	if err := e.Store.SetHidden(ctx, s, n, hidden); err != nil {
-		return err
-	}
-	e.Store.Audit(ctx, by, "set_hidden", map[string]any{"skill": key, "hidden": hidden})
-	e.Changed(ctx)
 	return nil
 }
 

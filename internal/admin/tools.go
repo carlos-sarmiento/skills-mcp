@@ -27,11 +27,6 @@ type skillIn struct {
 	Path  string `json:"path,omitempty" jsonschema:"file path inside the skill; default SKILL.md"`
 }
 
-type hideIn struct {
-	Skill  string `json:"skill" jsonschema:"skill key <source>/<name>"`
-	Hidden bool   `json:"hidden" jsonschema:"true hides the skill from every agent; false shows it again"`
-}
-
 type agentIn struct {
 	Agent string `json:"agent" jsonschema:"Nebartva agent ID, e.g. felix"`
 }
@@ -123,7 +118,7 @@ func NewServer(s *Service, principal func(context.Context) string, version strin
 			v, err := s.Source(ctx, in.ID)
 			return nil, sourceOut{Source: v}, wrap(err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_skills", Description: "The agents × skills matrix: every skill (key, description, hidden, serving) and each agent's assigned skill keys.", Annotations: ro},
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_skills", Description: "The agents × skills matrix: every skill (key, description, category, tags, serving) and each agent's assigned skill keys.", Annotations: ro},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, Matrix, error) {
 			m, err := s.Matrix(ctx)
 			return nil, m, wrap(err)
@@ -132,11 +127,6 @@ func NewServer(s *Service, principal func(context.Context) string, version strin
 		func(ctx context.Context, _ *mcp.CallToolRequest, in skillIn) (*mcp.CallToolResult, File, error) {
 			f, err := s.ReadFile(ctx, in.Skill, in.Path)
 			return nil, f, wrap(err)
-		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "set_skill_hidden", Description: "Hide a skill from every agent (it stays listed, with its assignments) or show it again.", Annotations: rw(false)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in hideIn) (*mcp.CallToolResult, okOut, error) {
-			err := s.SetHidden(ctx, principal(ctx), in.Skill, in.Hidden)
-			return nil, okOut{OK: err == nil, Message: "updated"}, wrap(err)
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_agents", Description: "List agents with their assigned skills and the skills they are actually served right now.", Annotations: ro},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, agentsOut, error) {

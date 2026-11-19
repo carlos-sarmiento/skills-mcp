@@ -49,6 +49,9 @@ func TestHeadFetchSnapshotPrune(t *testing.T) {
 	if err != nil || sha != head {
 		t.Fatalf("fetch = %s %v, head %s", sha, err, head)
 	}
+	if at, err := g.CommitTime(ctx, "int", sha); err != nil || at.IsZero() || time.Since(at) > time.Hour {
+		t.Fatalf("commit time = %v %v", at, err)
+	}
 	dir, err := g.Snapshot(ctx, "int", sha)
 	if err != nil {
 		t.Fatal(err)

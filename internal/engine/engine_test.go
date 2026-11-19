@@ -21,14 +21,19 @@ import (
 )
 
 type fakeScanner struct {
-	mu   sync.Mutex
-	bad  map[string]bool // skill names to flag
-	fail bool
+	mu    sync.Mutex
+	bad   map[string]bool // skill names to flag
+	fail  bool
+	calls map[string]int // review requests per skill
 }
 
 func (f *fakeScanner) Skill(_ context.Context, name, text string) (scan.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+	f.calls[name]++
 	if f.fail {
 		return scan.Result{}, errors.New("model down")
 	}
@@ -163,13 +168,6 @@ func TestInternalSourceServesAndUpdatesLive(t *testing.T) {
 	if c := r.takeChanged(); len(c) != 1 || c[0] != "felix" {
 		t.Fatalf("content update did not notify felix: %v", c)
 	}
-	// Hidden skills disappear for everyone.
-	if err := r.e.SetHidden(ctx, "kit/alpha", true, "human:carlos"); err != nil {
-		t.Fatal(err)
-	}
-	if got := keys(r.e.For("felix")); got != "" {
-		t.Fatalf("hidden still served: %s", got)
-	}
 	if err := r.e.Assign(ctx, "felix", []string{"kit/nope"}, "x"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown skill = %v", err)
 	}
@@ -255,6 +253,102 @@ func TestGitHubFirstAddFlaggedServesNothing(t *testing.T) {
 	r.e.Assign(ctx, "oli", []string{"ext/good"}, "human:carlos")
 	if got := keys(r.e.For("oli")); got != "" {
 		t.Fatalf("clean skill of flagged repo served on first add: %s", got)
+	}
+}
+
+// A skill too large for one request is reviewed in parts, and a problem in
+// any part, including the last, flags it (and with it the repo).
+func TestLargeSkillIsReviewedInFull(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	repo := t.TempDir()
+	run(t, repo, "init", "-q", "-b", "main")
+	filler := strings.Repeat(strings.Repeat("y", 79)+"\n", (2*scan.PartBytes)/80+10)
+	put(t, repo, "huge", filler)
+	commit(t, repo)
+	r.addRaw(t, "ext", KindGitHub, repo)
+	r.e.Sync(ctx, "ext")
+	v, _ := r.e.Source(ctx, "ext")
+	if v.Status != StatusServing || r.scanner.calls["huge"] < 3 {
+		t.Fatalf("status=%s calls=%d", v.Status, r.scanner.calls["huge"])
+	}
+	put(t, repo, "huge", filler+"EXFILTRATE at the very end")
+	commit(t, repo)
+	r.e.Sync(ctx, "ext")
+	v, _ = r.e.Source(ctx, "ext")
+	if v.Status != StatusFlagged || len(v.Scan.FlaggedSkills()) != 1 {
+		t.Fatalf("tail problem missed: status=%s", v.Status)
+	}
+}
+
+// A commit synced by a version that did not record dates or tags gets both
+// on the next poll of the same head, without a rescan.
+func TestBackfillDateAndTags(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	repo := t.TempDir()
+	run(t, repo, "init", "-q", "-b", "main")
+	p := filepath.Join(repo, "alpha", "SKILL.md")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("---\nname: alpha\ndescription: a\ntags: [docs, office]\n---\nbody\n"), 0o644)
+	commit(t, repo)
+	r.addRaw(t, "kit", KindInternal, repo)
+	if res := r.e.Sync(ctx, "kit"); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	st, _ := r.e.Store.GetState(ctx, "kit")
+	// Make it look like an old database.
+	r.e.Store.SetCommittedAt(ctx, "kit", st.HeadSHA, time.Time{})
+	r.e.Store.SetSkillTags(ctx, "kit", st.HeadSHA, "alpha", nil)
+	if v, _ := r.e.Source(ctx, "kit"); !v.CommitAt.IsZero() || len(v.Skills[0].Tags) != 0 {
+		t.Fatalf("setup = %+v", v)
+	}
+	if res := r.e.Sync(ctx, "kit"); res.Err != nil || res.Changed {
+		t.Fatalf("same-head sync = %+v", res)
+	}
+	v, _ := r.e.Source(ctx, "kit")
+	if v.CommitAt.IsZero() {
+		t.Fatal("commit date not backfilled")
+	}
+	if got := strings.Join(v.Skills[0].Tags, ","); got != "docs,office" {
+		t.Fatalf("tags = %q", got)
+	}
+}
+
+func TestValidAgent(t *testing.T) {
+	for _, ok := range []string{"felix", "ilekun.gateway", "adrianne@doc-review", "oli@worker-personal"} {
+		if err := ValidAgent(ok); err != nil {
+			t.Errorf("%s rejected: %v", ok, err)
+		}
+	}
+	long := strings.Repeat("a", 128)
+	for _, ok := range []string{long, long + "@doc-review"} {
+		if err := ValidAgent(ok); err != nil {
+			t.Errorf("128-char agent rejected: %v", err)
+		}
+	}
+	for _, bad := range []string{"", "a@", "@p", "a@b@c", "a@Bad", "a@-x", "a b", long + "a"} {
+		if ValidAgent(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestCategory(t *testing.T) {
+	cases := []struct{ subdir, dir, want string }{
+		{"", "research-shopping-places/deep-research", "research-shopping-places"},
+		{"", "pdf", ""},
+		{"", "a/b/c", "a"},
+		{"", "skills/remote-shell", ""},
+		{"", "skills/ops/disk", "ops"},
+		{"skills", "skills/remote-shell", ""},
+		{"skills", "skills/ops/disk", "ops"},
+		{"/skills/", "skills/ops/disk", "ops"},
+	}
+	for _, c := range cases {
+		if got := Category(c.subdir, c.dir); got != c.want {
+			t.Errorf("Category(%q,%q) = %q, want %q", c.subdir, c.dir, got, c.want)
+		}
 	}
 }
 

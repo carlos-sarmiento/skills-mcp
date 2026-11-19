@@ -245,9 +245,15 @@ func frontMatter(p string) (map[string]any, error) {
 
 // Handler returns the /mcp handler. It must run behind the Nebartva
 // middleware so Identity resolves.
-func (d *Delivery) Handler() http.Handler {
+func (d *Delivery) Handler() http.Handler { return d.HandlerFor(d.Identity) }
+
+// HandlerFor is Handler with another identity, for /mcp/p/{profile}: the
+// agent's profile is an agent of its own ("<agent>@<profile>"). Sessions are
+// shared and owned per identity, so a session opened on one path can't be
+// used on another.
+func (d *Delivery) HandlerFor(identity Identity) http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		agent := d.Identity(r)
+		agent := identity(r)
 		if agent == "" {
 			return nil
 		}
@@ -255,7 +261,7 @@ func (d *Delivery) Handler() http.Handler {
 		return d.server(agent).srv
 	}, &mcp.StreamableHTTPOptions{Logger: d.Log, DisableLocalhostProtection: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		agent := d.Identity(r)
+		agent := identity(r)
 		if agent == "" {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return

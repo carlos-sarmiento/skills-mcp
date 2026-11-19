@@ -1,10 +1,35 @@
 package auth
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	nr "github.com/carlos-sarmiento/nebartva/go/nebartvaresource"
 )
+
+func TestProfileAgent(t *testing.T) {
+	mux := http.NewServeMux()
+	got := map[string]string{}
+	mux.HandleFunc("/mcp/p/{profile}", func(w http.ResponseWriter, r *http.Request) { got[r.URL.Path] = ProfileAgent(r) })
+	call := func(path, agent string) string {
+		r := httptest.NewRequest("POST", path, nil)
+		if agent != "" {
+			r = r.WithContext(nr.ContextWithVerified(r.Context(), &nr.Verified{Principal: nr.Principal{AgentID: agent}}))
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+		return got[path]
+	}
+	if a := call("/mcp/p/doc-review", "adrianne"); a != "adrianne@doc-review" {
+		t.Fatalf("profile agent = %q", a)
+	}
+	if a := call("/mcp/p/Bad_Name", "adrianne"); a != "" {
+		t.Fatalf("invalid profile accepted: %q", a)
+	}
+	if a := call("/mcp/p/ok", ""); a != "" {
+		t.Fatalf("unauthenticated accepted: %q", a)
+	}
+}
 
 func TestAdminRoute(t *testing.T) {
 	cases := map[string]string{

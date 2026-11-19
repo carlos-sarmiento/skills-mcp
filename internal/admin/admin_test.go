@@ -106,7 +106,7 @@ func TestAdminToolsEndToEnd(t *testing.T) {
 	}
 
 	tl, err := cs.ListTools(ctx, nil)
-	if err != nil || len(tl.Tools) != 19 {
+	if err != nil || len(tl.Tools) != 18 {
 		t.Fatalf("tools = %d %v", len(tl.Tools), err)
 	}
 	dry, isErr := call("import_kit_packages", map[string]any{"id": "kit", "dry_run": true})

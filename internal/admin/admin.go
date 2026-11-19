@@ -102,11 +102,6 @@ func (s *Service) Rescan(ctx context.Context, by, id string) error {
 	return s.Engine.Rescan(ctx, id, by)
 }
 
-// SetHidden hides or shows a skill.
-func (s *Service) SetHidden(ctx context.Context, by, key string, hidden bool) error {
-	return s.Engine.SetHidden(ctx, key, hidden, by)
-}
-
 // File is a file returned to an admin.
 type File struct {
 	Skill     string `json:"skill"`
@@ -219,13 +214,14 @@ type Matrix struct {
 
 // MatrixSkill is one column.
 type MatrixSkill struct {
-	Key         string `json:"key"`
-	Source      string `json:"source"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Hidden      bool   `json:"hidden"`
-	Serving     bool   `json:"serving"`
-	Status      string `json:"status"`
+	Key         string   `json:"key"`
+	Source      string   `json:"source"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Category    string   `json:"category"`
+	Tags        []string `json:"tags"`
+	Serving     bool     `json:"serving"`
+	Status      string   `json:"status"`
 }
 
 // Matrix returns the grid.
@@ -245,7 +241,7 @@ func (s *Service) Matrix(ctx context.Context) (Matrix, error) {
 	}
 	for _, src := range srcs {
 		for _, sk := range src.Skills {
-			m.Skills = append(m.Skills, MatrixSkill{Key: sk.Key, Source: src.ID, Name: sk.Name, Description: sk.Description, Hidden: sk.Hidden, Serving: src.ServingSHA != "", Status: src.Status})
+			m.Skills = append(m.Skills, MatrixSkill{Key: sk.Key, Source: src.ID, Name: sk.Name, Description: sk.Description, Category: sk.Category, Tags: sk.Tags, Serving: src.ServingSHA != "", Status: src.Status})
 		}
 	}
 	sort.Slice(m.Skills, func(i, j int) bool { return m.Skills[i].Key < m.Skills[j].Key })

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,6 +133,22 @@ func (g *Git) Fetch(ctx context.Context, id, url, branch, token string) (string,
 		return "", errors.New("unexpected rev-parse output")
 	}
 	return sha, nil
+}
+
+// CommitTime returns the committer date of a commit in the source's mirror.
+func (g *Git) CommitTime(ctx context.Context, id, sha string) (time.Time, error) {
+	if !idRe.MatchString(id) || !shaRe.MatchString(sha) {
+		return time.Time{}, fmt.Errorf("invalid source id or commit")
+	}
+	var out bytes.Buffer
+	if err := g.run(ctx, g.mirror(id), "", &out, "show", "-s", "--format=%ct", sha); err != nil {
+		return time.Time{}, err
+	}
+	sec, err := strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("unexpected commit date %q", strings.TrimSpace(out.String()))
+	}
+	return time.Unix(sec, 0).UTC(), nil
 }
 
 // SnapshotDir is where Snapshot puts a commit.

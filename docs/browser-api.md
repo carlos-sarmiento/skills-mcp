@@ -32,7 +32,6 @@ Times are RFC 3339 strings; the zero time `0001-01-01T00:00:00Z` means never.
 | POST   | `/api/sources/{id}/approve`               | `{commit}` (full head SHA)                   | `{source: Source}`             |
 | POST   | `/api/sources/{id}/rescan`                | `{}`                                         | `{source: Source}` (waits)     |
 | GET    | `/api/matrix`                             |                                              | `Matrix`                       |
-| PUT    | `/api/skills/{source}/{name}/hidden`      | `{hidden: bool}`                             | 204                            |
 | GET    | `/api/skills/{source}/{name}/file?path=…` |                                              | `File` (path defaults to SKILL.md) |
 | GET    | `/api/agents`                             |                                              | `{agents: Agent[]}`            |
 | POST   | `/api/agents`                             | `{id}`                                       | 204                            |
@@ -64,18 +63,21 @@ type Source = {
   serving_sha: string   // commit agents get; "" means this source serves nothing
   scan_state: '' | 'not_needed' | 'pending' | 'clean' | 'flagged' | 'failed'
   approved_by?: string  // set when the owner approved a flagged head
-  last_poll_at: string; last_sync_at: string
+  last_poll_at: string  // last time the repository was checked
+  last_sync_at: string  // last time a new commit was fetched
+  commit_at: string     // when the serving commit was made (zero time if none)
+  poll_every_seconds: number
   last_error: string    // last sync error ("" when fine); the previous head keeps serving
   skills: SkillView[]   // skills at head_sha
   scan?: { model: string; results: { skill: string; verdict: 'clean' | 'flagged'; findings: Finding[] }[] }
   scan_error?: string   // why the last scan failed
 }
 type Finding = { file: string; category: string; evidence: string; explanation: string }
-type SkillView = { key: string; name: string; description: string; dir: string; hidden: boolean; files: { path: string; size: number; sha256: string }[] }
+type SkillView = { key: string; name: string; description: string; dir: string; category: string /* top folder, "" if none */; tags: string[] /* front matter tags/categories */; files: { path: string; size: number; sha256: string }[] }
 
 type Matrix = {
   agents: string[]
-  skills: { key: string; source: string; name: string; description: string; hidden: boolean; serving: boolean; status: Source['status'] }[]
+  skills: { key: string; source: string; name: string; description: string; category: string; tags: string[]; serving: boolean; status: Source['status'] }[]
   cells: Record<string, string[]> // agent -> assigned skill keys
 }
 
@@ -84,5 +86,5 @@ type File = { skill: string; path: string; text?: string; binary: boolean; size:
 type Activity = { id: number; at: string; principal: string; action: string; detail: string /* JSON text */ }
 ```
 
-A skill is served to an agent only when it is assigned, not hidden, and its
-source has a `serving_sha`. `Agent.served` is what the agent has right now.
+A skill is served to an agent only when it is assigned and its source has a
+`serving_sha`. Agent IDs may carry an Ilekun profile, `<agent>@<profile>`. `Agent.served` is what the agent has right now.

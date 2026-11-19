@@ -5,6 +5,7 @@ package auth
 
 import (
 	"net/http"
+	"regexp"
 
 	nr "github.com/carlos-sarmiento/nebartva/go/nebartvaresource"
 )
@@ -60,7 +61,7 @@ func ValidationPolicy() (nr.ValidationPolicy, error) {
 		},
 		CapAdmin: {
 			Payload: Payload(), Title: "Manage skills-mcp",
-			Summary: "Add, change and remove skill sources, assign and unassign skills to agents, hide skills, approve flagged commits and refresh sources. Changes reach agents immediately.",
+			Summary: "Add, change and remove skill sources, assign and unassign skills to agents and their profiles, approve flagged commits and refresh sources. Changes reach agents immediately.",
 			Scopes:  []string{nr.ScopeSession}, Standing: nr.StandingForbidden, MaxTTLSeconds: MaxAdminTTL,
 			ApprovalOptions: []nr.ApprovalOption{
 				{Label: "1 hour", GrantOption: nr.FiniteOption(nr.ScopeSession, 3600)},
@@ -77,4 +78,20 @@ func Agent(r *http.Request) string {
 		return ""
 	}
 	return v.Principal.AgentID
+}
+
+// ProfileRe is Ilekun's profile name grammar.
+var ProfileRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// ProfileAgent returns "<agent>@<profile>" for /mcp/p/{profile}: the
+// verified agent plus the profile from the path. The path is part of the
+// request target the agent (or Ilekun relaying for it) signed, so a caller
+// can only reach its own profiles. "" when unauthenticated or the profile
+// name is invalid.
+func ProfileAgent(r *http.Request) string {
+	agent, profile := Agent(r), r.PathValue("profile")
+	if agent == "" || !ProfileRe.MatchString(profile) {
+		return ""
+	}
+	return agent + "@" + profile
 }

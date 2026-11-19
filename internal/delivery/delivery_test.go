@@ -161,6 +161,46 @@ func TestPerAgentResourcesAndListChanged(t *testing.T) {
 	}
 }
 
+// A profile ("<agent>@<profile>", from /mcp/p/{profile}) gets only its own
+// assignments, and a session can't move between the agent and its profile.
+func TestProfileIsItsOwnAgent(t *testing.T) {
+	e, d, _ := setup(t)
+	ctx := context.Background()
+	if err := e.Assign(ctx, "felix@reviews", []string{"kit/beta"}, "human:carlos"); err != nil {
+		t.Fatal(err)
+	}
+	prof := httptest.NewServer(d.HandlerFor(func(r *http.Request) string {
+		if a := r.Header.Get("X-Test-Agent"); a != "" {
+			return a + "@reviews"
+		}
+		return ""
+	}))
+	t.Cleanup(prof.Close)
+	main := httptest.NewServer(d.Handler())
+	t.Cleanup(main.Close)
+	if got := uris(t, connect(t, prof.URL, "felix", make(chan struct{}, 4))); got != "skill://kit/beta/SKILL.md" {
+		t.Fatalf("profile resources = %s", got)
+	}
+	cs := connect(t, main.URL, "felix", make(chan struct{}, 4))
+	if got := uris(t, cs); strings.Contains(got, "beta") || !strings.Contains(got, "alpha") {
+		t.Fatalf("main resources = %s", got)
+	}
+	// Replaying the main session's ID on the profile path is refused.
+	req, _ := http.NewRequest("POST", prof.URL, strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"resources/list"}`))
+	req.Header.Set("X-Test-Agent", "felix")
+	req.Header.Set("Mcp-Session-Id", cs.ID())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-path session = HTTP %d", resp.StatusCode)
+	}
+}
+
 func TestUnchangedFileReadableAfterNewCommit(t *testing.T) {
 	e, _, srv := setup(t)
 	ctx := context.Background()

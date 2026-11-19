@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { principalLabel, relativeTime, shortSha, isNever } from './format';
+import { principalLabel, relativeTime, shortSha, isNever, orderAgents, pillColor, prettyLabel, splitAgent } from './format';
+import { attention } from './screens/Dashboard';
+import type { Agent, Source } from './api';
 import { toggled, filterSkills, sortSkills } from './screens/Assignments';
 import { buildInput } from './screens/SourceForm';
 import { detailText } from './screens/Activity';
@@ -36,7 +38,7 @@ describe('assignments helpers', () => {
   });
   it('filters by name, source or description', () => {
     const s = (name: string, source: string, description: string): MatrixSkill => ({
-      key: `${source}/${name}`, name, source, description, hidden: false, serving: true, status: 'serving',
+      key: `${source}/${name}`, name, source, description, category: '', tags: [], serving: true, status: 'serving',
     });
     const all = [s('astryx', 'kit', 'React UI'), s('wiki', 'ext', 'Knowledge')];
     expect(filterSkills(all, 'react').map((x) => x.name)).toEqual(['astryx']);
@@ -44,7 +46,7 @@ describe('assignments helpers', () => {
     expect(filterSkills(all, ' ')).toHaveLength(2);
   });
   it('lists servable skills first', () => {
-    const mk = (key: string, serving: boolean): MatrixSkill => ({ key, name: key, source: 's', description: '', hidden: false, serving, status: serving ? 'serving' : 'flagged' });
+    const mk = (key: string, serving: boolean): MatrixSkill => ({ key, name: key, source: 's', description: '', category: '', tags: [], serving, status: serving ? 'serving' : 'flagged' });
     expect(sortSkills([mk('a', false), mk('c', true), mk('b', true)]).map((x) => x.key)).toEqual(['b', 'c', 'a']);
   });
 });
@@ -73,7 +75,45 @@ describe('misc', () => {
   });
   it('routes from the hash', () => {
     expect(routeFromHash('#/sources')).toBe('sources');
-    expect(routeFromHash('')).toBe('assignments');
-    expect(routeFromHash('#/nope')).toBe('assignments');
+    expect(routeFromHash('')).toBe('status');
+    expect(routeFromHash('#/nope')).toBe('status');
+  });
+});
+describe('profiles and pills', () => {
+  it('orders each agent before its profiles', () => {
+    expect(orderAgents(['oli', 'adrianne@doc-review', 'felix', 'adrianne', 'adrianne@a'])).toEqual(['adrianne', 'adrianne@a', 'adrianne@doc-review', 'felix', 'oli']);
+    expect(splitAgent('adrianne@doc-review')).toEqual({ agent: 'adrianne', profile: 'doc-review' });
+    expect(splitAgent('felix')).toEqual({ agent: 'felix', profile: '' });
+  });
+  it('gives a value the same pill color every time', () => {
+    expect(pillColor('Docs')).toBe(pillColor('docs'));
+    expect(prettyLabel('development-delivery')).toBe('Development delivery');
+  });
+  it('filters by category and tag', () => {
+    const sk = (name: string, category: string, tags: string[]): MatrixSkill => ({ key: 'k/' + name, name, source: 'k', description: '', category, tags, serving: true, status: 'serving' });
+    const all = [sk('a', 'research', []), sk('b', '', ['office'])];
+    expect(filterSkills(all, 'resea').map((x) => x.name)).toEqual(['a']);
+    expect(filterSkills(all, 'office').map((x) => x.name)).toEqual(['b']);
+  });
+});
+
+describe('status page', () => {
+  const now = new Date('2026-11-19T18:00:00Z');
+  const src = (over: Partial<Source>): Source => ({
+    id: 'kit', kind: 'internal', url: 'u', branch: 'main', subdir: '', has_token: false, status: 'serving', head_sha: 'a', serving_sha: 'a',
+    scan_state: 'not_needed', last_poll_at: '2026-11-19T17:58:00Z', last_sync_at: '2026-11-19T10:00:00Z', commit_at: '2026-11-18T10:00:00Z',
+    poll_every_seconds: 300, last_error: '', skills: [], ...over,
+  });
+  const agent = (over: Partial<Agent>): Agent => ({ id: 'felix', first_seen_at: '', last_seen_at: '2026-11-19T17:00:00Z', assigned: ['kit/a'], served: ['kit/a'], ...over });
+  it('is clear when everything is serving', () => {
+    expect(attention([src({})], [agent({})], now)).toEqual([]);
+  });
+  it('lists problems, blocking ones first', () => {
+    const got = attention(
+      [src({ id: 'late', last_poll_at: '2026-11-19T16:00:00Z' }), src({ id: 'gh', kind: 'github', status: 'flagged', serving_sha: '' })],
+      [agent({ id: 'oli', served: [] }), agent({ id: 'viola', last_seen_at: '2026-11-10T00:00:00Z' }), agent({ id: 'viola@x', last_seen_at: '' })],
+      now,
+    );
+    expect(got.map((i) => i.id)).toEqual(['src-flag-gh', 'src-late-late', 'agent-short-oli', 'agent-quiet-viola']);
   });
 });

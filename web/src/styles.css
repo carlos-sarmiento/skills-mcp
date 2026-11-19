@@ -52,3 +52,54 @@
   display: grid;
   gap: 2px;
 }
+
+/* Skill name cell: never wider than its column. */
+.skill-cell {
+  max-width: 240px;
+  min-width: 0;
+}
+.skill-name {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A profile row sits under its agent. */
+.profile-row {
+  padding-inline-start: 20px;
+}
+
+/* Status page. */
+.stat-value {
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.stat-success { color: #15803d; }
+.stat-warning { color: #b45309; }
+.stat-error { color: #b91c1c; }
+.issue-list,
+.row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.issue-list li {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.row-list li {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) max-content 1fr;
+  gap: 4px 12px;
+  align-items: center;
+}

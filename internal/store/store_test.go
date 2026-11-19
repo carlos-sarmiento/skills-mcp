@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func open(t *testing.T) *Store {
@@ -31,20 +34,23 @@ func TestSourceCommitSkillLifecycle(t *testing.T) {
 	if err != nil || !got.HasToken() || got.Branch != "main" {
 		t.Fatalf("get = %+v %v", got, err)
 	}
-	sk := []Skill{{Name: "a", Description: "A", Dir: "a", Files: []File{{Path: "SKILL.md", Size: 3, SHA256: "x"}}}}
-	if err := s.RecordCommit(ctx, "ext", "c1", "pending", sk); err != nil {
+	sk := []Skill{{Name: "a", Description: "A", Dir: "a", Tags: []string{"docs", "office"}, Files: []File{{Path: "SKILL.md", Size: 3, SHA256: "x"}}}}
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Unix(1700000000, 0), sk); err != nil {
 		t.Fatal(err)
 	}
 	// Re-sync of the same commit keeps its scan state and skills.
 	if err := s.SetScanResult(ctx, "ext", "c1", "flagged", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordCommit(ctx, "ext", "c1", "pending", nil); err != nil {
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.GetCommit(ctx, "ext", "c1")
-	if err != nil || c.ScanState != "flagged" || c.ScanAttempts != 1 {
+	if err != nil || c.ScanState != "flagged" || c.ScanAttempts != 1 || c.CommittedAt.Unix() != 1700000000 {
 		t.Fatalf("commit = %+v %v", c, err)
+	}
+	if tags, _ := s.Skills(ctx, "ext", "c1"); len(tags) != 1 || strings.Join(tags[0].Tags, ",") != "docs,office" {
+		t.Fatalf("tags = %+v", tags)
 	}
 	skills, err := s.Skills(ctx, "ext", "c1")
 	if err != nil || len(skills) != 1 || skills[0].Files[0].Path != "SKILL.md" {
@@ -77,7 +83,52 @@ func TestSourceCommitSkillLifecycle(t *testing.T) {
 	}
 }
 
-func TestAssignmentsHiddenAgentsOutbox(t *testing.T) {
+// A database from the first release gains the new columns on open, and its
+// rows read back with empty defaults.
+func TestOpenMigratesOldDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// schema is still the first release's; later columns come from migrate.
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec("INSERT INTO sources(id,kind,url,branch,created_at,updated_at) VALUES('k','internal','u','main',1,1)")
+	db.Exec("INSERT INTO commits(source_id,sha,fetched_at,scan_state) VALUES('k','c','1','not_needed')")
+	db.Exec("INSERT INTO skills(source_id,sha,name,description,dir,files) VALUES('k','c','a','A','a','[]')")
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	c, err := s.GetCommit(ctx, "k", "c")
+	if err != nil || !c.CommittedAt.IsZero() {
+		t.Fatalf("commit = %+v %v", c, err)
+	}
+	if err := s.SetCommittedAt(ctx, "k", "c", time.Unix(1700000000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.GetCommit(ctx, "k", "c"); c.CommittedAt.Unix() != 1700000000 {
+		t.Fatalf("backfill = %v", c.CommittedAt)
+	}
+	sk, err := s.Skills(ctx, "k", "c")
+	if err != nil || len(sk) != 1 || len(sk[0].Tags) != 0 {
+		t.Fatalf("skills = %+v %v", sk, err)
+	}
+	// Opening again is a no-op.
+	s.Close()
+	if s2, err := Open(path); err != nil {
+		t.Fatal(err)
+	} else {
+		s2.Close()
+	}
+}
+
+func TestAssignmentsAgentsOutbox(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	if err := s.AddSource(ctx, Source{ID: "int", Kind: "internal", URL: "u", Branch: "main"}); err != nil {
@@ -98,17 +149,6 @@ func TestAssignmentsHiddenAgentsOutbox(t *testing.T) {
 	}
 	if as, _ := s.Assignments(ctx, "oli"); len(as) != 1 || as[0].SkillName != "a" {
 		t.Fatalf("after unassign = %+v", as)
-	}
-	if err := s.SetHidden(ctx, "int", "a", true); err != nil {
-		t.Fatal(err)
-	}
-	h, _ := s.Hidden(ctx)
-	if !h["int"]["a"] {
-		t.Fatal("not hidden")
-	}
-	s.SetHidden(ctx, "int", "a", false)
-	if h, _ := s.Hidden(ctx); h["int"]["a"] {
-		t.Fatal("still hidden")
 	}
 	if err := s.SeeAgent(ctx, "felix"); err != nil {
 		t.Fatal(err)

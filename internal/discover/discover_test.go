@@ -96,3 +96,19 @@ func TestParseFrontMatter(t *testing.T) {
 		}
 	}
 }
+
+func TestTags(t *testing.T) {
+	cases := map[string]string{
+		"---\nname: a\ndescription: d\ntags: [docs, Office, docs]\n---\n":               "docs,Office",
+		"---\nname: a\ndescription: d\ncategory: research\n---\n":                       "research",
+		"---\nname: a\ndescription: d\nmetadata:\n  tags: \"web, search\"\n---\n":       "web,search",
+		"---\nname: a\ndescription: d\nmetadata:\n  kit:\n    dependencies: [x]\n---\n": "",
+		"---\nname: a\ndescription: d\ntags: {bad: map}\n---\n":                         "",
+		"---\nname: a\ndescription: d\ntags: [\"<script>\", ok]\n---\n":                 "ok",
+	}
+	for in, want := range cases {
+		if got := strings.Join(Tags([]byte(in)), ","); got != want {
+			t.Errorf("Tags(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

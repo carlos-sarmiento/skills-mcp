@@ -11,8 +11,8 @@ import type { Matrix } from '../api';
 const matrix: Matrix = {
   agents: ['felix', 'oli'],
   skills: [
-    { key: 'kit/astryx', source: 'kit', name: 'astryx', description: 'React UI', hidden: false, serving: true, status: 'serving' },
-    { key: 'ext/odd', source: 'ext', name: 'odd', description: 'Flagged one', hidden: false, serving: false, status: 'flagged' },
+    { key: 'kit/astryx', source: 'kit', name: 'astryx', description: 'React UI', category: 'ui-design', tags: ['react'], serving: true, status: 'serving' },
+    { key: 'ext/odd', source: 'ext', name: 'odd', description: 'Flagged one', category: '', tags: [], serving: false, status: 'flagged' },
   ],
   cells: { felix: ['kit/astryx'], oli: [] },
 };

@@ -60,12 +60,6 @@ CREATE TABLE IF NOT EXISTS skills (
   PRIMARY KEY (source_id, sha, name),
   FOREIGN KEY (source_id, sha) REFERENCES commits(source_id, sha) ON DELETE CASCADE
 );
-CREATE TABLE IF NOT EXISTS skill_settings (
-  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  hidden INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (source_id, name)
-);
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   added_by TEXT NOT NULL DEFAULT '',
@@ -108,7 +102,65 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("store: schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addedColumns were added after the first release; each is added once.
+var addedColumns = []struct{ table, column, decl string }{
+	{"commits", "committed_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"skills", "tags", "TEXT NOT NULL DEFAULT '[]'"},
+}
+
+func migrate(db *sql.DB) error {
+	// The global "hidden" switch was removed: unticking
+	// a skill for every agent does the same.
+	if _, err := db.Exec("DROP TABLE IF EXISTS skill_settings"); err != nil {
+		return err
+	}
+	for _, c := range addedColumns {
+		var n int
+		if err := db.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.decl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func unixOf(x time.Time) int64 {
+	if x.IsZero() {
+		return 0
+	}
+	return x.Unix()
+}
+
+func tagsJSON(tags []string) string {
+	if tags == nil {
+		tags = []string{}
+	}
+	b, _ := json.Marshal(tags)
+	return string(b)
+}
+
+// SetCommittedAt fills in a commit's date (for commits synced before dates
+// were recorded).
+func (s *Store) SetCommittedAt(ctx context.Context, sourceID, sha string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE commits SET committed_at=? WHERE source_id=? AND sha=?", unixOf(at), sourceID, sha)
+	return err
+}
+
+// SetSkillTags records the tags of one skill at one commit.
+func (s *Store) SetSkillTags(ctx context.Context, sourceID, sha, name string, tags []string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE skills SET tags=? WHERE source_id=? AND sha=? AND name=?", tagsJSON(tags), sourceID, sha, name)
+	return err
 }
 
 // Close closes the database.
@@ -141,6 +193,7 @@ type SourceState struct {
 type Commit struct {
 	SourceID, SHA         string
 	FetchedAt             time.Time
+	CommittedAt           time.Time // the commit's own committer date
 	ScanState, ScanReport string
 	ScanAttempts          int
 	ScannedAt             time.Time
@@ -161,6 +214,7 @@ type File struct {
 // Skill is a skill found in one commit.
 type Skill struct {
 	SourceID, SHA, Name, Description, Dir string
+	Tags                                  []string // from SKILL.md front matter
 	Files                                 []File
 }
 
@@ -301,14 +355,14 @@ func (s *Store) MarkPolled(ctx context.Context, id, errText string) error {
 // RecordCommit stores a newly synced commit with its skills and moves the
 // source head to it, in one transaction. An existing commit row is kept
 // (its scan and approval survive a re-sync).
-func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState string, skills []Skill) error {
+func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState string, committedAt time.Time, skills []Skill) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	n := now()
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits(source_id,sha,fetched_at,scan_state) VALUES(?,?,?,?)`, sourceID, sha, n, scanState)
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits(source_id,sha,fetched_at,scan_state,committed_at) VALUES(?,?,?,?,?)`, sourceID, sha, n, scanState, unixOf(committedAt))
 	if err != nil {
 		return err
 	}
@@ -318,8 +372,8 @@ func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState strin
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO skills(source_id,sha,name,description,dir,files) VALUES(?,?,?,?,?,?)`,
-				sourceID, sha, sk.Name, sk.Description, sk.Dir, string(files)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO skills(source_id,sha,name,description,dir,files,tags) VALUES(?,?,?,?,?,?,?)`,
+				sourceID, sha, sk.Name, sk.Description, sk.Dir, string(files), tagsJSON(sk.Tags)); err != nil {
 				return err
 			}
 		}
@@ -330,13 +384,13 @@ func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState strin
 	return tx.Commit()
 }
 
-const commitCols = `source_id,sha,fetched_at,scan_state,scan_report,scan_attempts,scanned_at,approved_by,approved_at`
+const commitCols = `source_id,sha,fetched_at,scan_state,scan_report,scan_attempts,scanned_at,approved_by,approved_at,committed_at`
 
 func scanCommit(r interface{ Scan(...any) error }) (Commit, error) {
 	var c Commit
-	var f, sc, a int64
-	err := r.Scan(&c.SourceID, &c.SHA, &f, &c.ScanState, &c.ScanReport, &c.ScanAttempts, &sc, &c.ApprovedBy, &a)
-	c.FetchedAt, c.ScannedAt, c.ApprovedAt = t(f), t(sc), t(a)
+	var f, sc, a, ca int64
+	err := r.Scan(&c.SourceID, &c.SHA, &f, &c.ScanState, &c.ScanReport, &c.ScanAttempts, &sc, &c.ApprovedBy, &a, &ca)
+	c.FetchedAt, c.ScannedAt, c.ApprovedAt, c.CommittedAt = t(f), t(sc), t(a), t(ca)
 	return c, err
 }
 
@@ -388,7 +442,7 @@ func (s *Store) Approve(ctx context.Context, sourceID, sha, by string) error {
 
 // Skills returns the skills of one commit ordered by name.
 func (s *Store) Skills(ctx context.Context, sourceID, sha string) ([]Skill, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT source_id,sha,name,description,dir,files FROM skills WHERE source_id=? AND sha=? ORDER BY name`, sourceID, sha)
+	rows, err := s.db.QueryContext(ctx, `SELECT source_id,sha,name,description,dir,files,tags FROM skills WHERE source_id=? AND sha=? ORDER BY name`, sourceID, sha)
 	if err != nil {
 		return nil, err
 	}
@@ -396,8 +450,11 @@ func (s *Store) Skills(ctx context.Context, sourceID, sha string) ([]Skill, erro
 	var out []Skill
 	for rows.Next() {
 		var sk Skill
-		var files string
-		if err := rows.Scan(&sk.SourceID, &sk.SHA, &sk.Name, &sk.Description, &sk.Dir, &files); err != nil {
+		var files, tags string
+		if err := rows.Scan(&sk.SourceID, &sk.SHA, &sk.Name, &sk.Description, &sk.Dir, &files, &tags); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(tags), &sk.Tags); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(files), &sk.Files); err != nil {
@@ -417,37 +474,6 @@ func (s *Store) PruneCommits(ctx context.Context, sourceID string, keep []string
 		args = append(args, k)
 	}
 	_, err := s.db.ExecContext(ctx, q, args...)
-	return err
-}
-
-// Hidden returns the hidden skill names per source.
-func (s *Store) Hidden(ctx context.Context) (map[string]map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT source_id,name FROM skill_settings WHERE hidden=1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]map[string]bool{}
-	for rows.Next() {
-		var src, name string
-		if err := rows.Scan(&src, &name); err != nil {
-			return nil, err
-		}
-		if out[src] == nil {
-			out[src] = map[string]bool{}
-		}
-		out[src][name] = true
-	}
-	return out, rows.Err()
-}
-
-// SetHidden hides or shows a skill.
-func (s *Store) SetHidden(ctx context.Context, sourceID, name string, hidden bool) error {
-	h := 0
-	if hidden {
-		h = 1
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO skill_settings(source_id,name,hidden) VALUES(?,?,?) ON CONFLICT(source_id,name) DO UPDATE SET hidden=excluded.hidden`, sourceID, name, h)
 	return err
 }
 

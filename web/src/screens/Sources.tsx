@@ -10,6 +10,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Token } from '@astryxdesign/core/Token';
 import { Link } from '@astryxdesign/core/Link';
+import { Badge } from '@astryxdesign/core/Badge';
 import { api, errorMessage, type Source } from '../api';
 import { absoluteTime, relativeTime, shortSha, statusInfo } from '../format';
 import { StatusBadge } from '../components/StatusBadge';
@@ -102,19 +103,28 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
       { key: 'status', header: 'Status', width: pixel(130), renderCell: (s) => <StatusBadge status={s.status} /> },
       { key: 'skills', header: 'Skills', width: pixel(70), align: 'end', renderCell: (s) => String(s.skills.length) },
       {
-        key: 'serving_sha',
-        header: 'Serving',
-        width: pixel(100),
-        renderCell: (s) => <Text type="code">{s.serving_sha ? shortSha(s.serving_sha) : 'nothing'}</Text>,
+        key: 'commit_at',
+        header: 'Version',
+        width: pixel(170),
+        renderCell: (s) =>
+          s.serving_sha ? (
+            <VStack gap={0.5}>
+              <span title={absoluteTime(s.commit_at)}>Committed {relativeTime(s.commit_at)}</span>
+              <Text type="code" color="secondary">{shortSha(s.serving_sha)}</Text>
+            </VStack>
+          ) : (
+            <Text type="body" color="secondary">Nothing served</Text>
+          ),
       },
       {
-        key: 'last_sync_at',
-        header: 'Synced',
-        width: pixel(110),
+        key: 'last_poll_at',
+        header: 'Last checked',
+        width: pixel(140),
         renderCell: (s) => (
-          <Text type="body" color={s.last_error ? 'accent' : 'primary'}>
-            {relativeTime(s.last_sync_at)}
-          </Text>
+          <VStack gap={0.5}>
+            <span title={absoluteTime(s.last_poll_at)}>{relativeTime(s.last_poll_at)}</span>
+            {s.last_error && <Badge variant="error" label="Check failed" />}
+          </VStack>
         ),
       },
       {
@@ -146,7 +156,7 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
         <VStack gap={1}>
           <Heading level={1}>Sources</Heading>
           <Text type="body" color="secondary">
-            Repositories skills come from. Internal ones are checked every 5 minutes, GitHub ones every 6 hours. Every new GitHub
+            Repositories skills come from. Internal ones are checked every 5 minutes, GitHub ones every 6 hours. Version is when the served commit was made; Last checked is when the repository was last looked at. Every new GitHub
             commit is scanned before its skills are served.
           </Text>
         </VStack>
@@ -305,6 +315,8 @@ function SourceDetails({
             <dd><code>{shortSha(source.head_sha)}</code></dd>
             <dt>Serving</dt>
             <dd>{source.serving_sha ? <code>{shortSha(source.serving_sha)}</code> : 'Nothing'}</dd>
+            <dt>Version committed</dt>
+            <dd>{source.serving_sha ? absoluteTime(source.commit_at) : '—'}</dd>
             {source.approved_by && (
               <>
                 <dt>Approved</dt>
@@ -313,7 +325,7 @@ function SourceDetails({
             )}
             <dt>Last checked</dt>
             <dd>{absoluteTime(source.last_poll_at)}</dd>
-            <dt>Last synced</dt>
+            <dt>Last new commit</dt>
             <dd>{absoluteTime(source.last_sync_at)}</dd>
             {source.scan && (
               <>
@@ -346,7 +358,6 @@ function SourceDetails({
                       {sk.name}
                     </Link>
                     <Text type="supporting" color="secondary">
-                      {sk.hidden ? 'Hidden · ' : ''}
                       {sk.description}
                     </Text>
                   </li>
