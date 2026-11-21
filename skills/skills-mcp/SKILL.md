@@ -20,7 +20,7 @@ Request through Nebartva with payload `{"resource":"skills-mcp"}`:
 
 - `skills-mcp.read` — every `list_*`, `get_*`, `read_skill_file` and
   `recent_activity` call.
-- `skills-mcp.admin` — every change. Session scope, at most 24 hours; never
+- `skills-mcp.admin` — every admin change. Session scope, at most 24 hours; never
   standing. Ask for 1 hour unless the work is long.
 
 ## Ideas
@@ -72,6 +72,19 @@ approve; after he says so, call `approve_commit` with the full head commit.
 Import the Kit package lists (one time): `import_kit_packages` with the Kit
 source ID and `dry_run: true`, show the owner the result, then run it without
 `dry_run`. Existing assignments are kept.
+
+## Agents finding skills themselves
+
+Every agent's `skills` server has three tools:
+
+- `search_skills` — search all servable skills by any word in their files;
+  only descriptions come back.
+- `read_skill` — try an unassigned skill. Grant `skills-mcp.skill.read`,
+  payload `{"resource":"skills-mcp","skill":"<key>"}`, session scope,
+  86400 seconds unless longer is needed (up to 7 days).
+- `assign_skill` — keep it. Grant `skills-mcp.skill.assign`, same payload,
+  session scope, 3600 seconds. It assigns that one skill to the calling agent
+  or profile; the audit log shows `agent:<id> (grant)`.
 
 ## Errors
 

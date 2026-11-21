@@ -96,6 +96,7 @@ type Engine struct {
 	locks sync.Map // source ID -> *sync.Mutex
 	mu    sync.Mutex
 	sets  map[string]map[string]Served // agent -> key -> served skill
+	idx   map[string]indexed           // skill key -> search text
 	wake  chan string
 }
 

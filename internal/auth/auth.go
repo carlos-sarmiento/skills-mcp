@@ -1,6 +1,8 @@
-// Package auth is skills-mcp's Nebartva policy. /mcp only authenticates
-// the agent (relayed through Ilekun). /mcp/admin tools need skills-mcp.read
-// (read-only tools) or skills-mcp.admin (changes).
+// Package auth is skills-mcp's Nebartva policy. /mcp authenticates the
+// agent (relayed through Ilekun); read_skill and assign_skill also need a
+// session-scoped grant for that one skill. /mcp/admin
+// tools need skills-mcp.read (read-only tools) or skills-mcp.admin
+// (changes).
 package auth
 
 import (
@@ -30,11 +32,6 @@ var ReadOnlyTools = map[string]bool{
 	"list_agents": true, "get_agent_skills": true, "recent_activity": true,
 }
 
-// DeliveryRoute authenticates the agent for every /mcp request.
-func DeliveryRoute(_ *http.Request, _ *nr.RPCCall) (nr.Route, error) {
-	return nr.Route{Mode: nr.DiscoveryAuthenticate}, nil
-}
-
 // AdminRoute picks the capability for /mcp/admin.
 func AdminRoute(_ *http.Request, call *nr.RPCCall) (nr.Route, error) {
 	if call == nil || call.Method != "tools/call" {
@@ -47,9 +44,12 @@ func AdminRoute(_ *http.Request, call *nr.RPCCall) (nr.Route, error) {
 	return nr.Route{Capability: capability(t)}, nil
 }
 
-// ValidationPolicy validates grant requests.
-func ValidationPolicy() (nr.ValidationPolicy, error) {
+// ValidationPolicy validates grant requests; lookup checks skill grants
+// against the skills agents can be given now.
+func ValidationPolicy(lookup SkillLookup) (nr.ValidationPolicy, error) {
 	return nr.GrantTablePolicy(map[string]nr.GrantPolicy{
+		CapSkillRead:   skillReadPolicy(lookup),
+		CapSkillAssign: skillAssignPolicy(lookup),
 		CapRead: {
 			Payload: Payload(), Title: "Read skills-mcp configuration",
 			Summary:  "See skill sources, skills and their files, scan results, agents and which skills each agent is assigned.",

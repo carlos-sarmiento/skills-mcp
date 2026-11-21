@@ -84,11 +84,18 @@ func run(configPath string, log *slog.Logger) error {
 		PollEvery: map[string]time.Duration{engine.KindInternal: cfg.Poll.Internal.Duration, engine.KindGitHub: cfg.Poll.GitHub.Duration},
 	}
 	deliv := delivery.New(eng, auth.Agent, version, log)
+	deliv.Granted = auth.GrantedSkill
 	eng.OnChange = deliv.Notify
 	svc := &admin.Service{Engine: eng, Store: st}
 
 	authorizer := nr.NewAuthorizer(cfg.Nebartva)
-	policy, err := auth.ValidationPolicy()
+	policy, err := auth.ValidationPolicy(func(ctx context.Context, key string) (string, bool, error) {
+		sv, ok, err := eng.Servable(ctx, key)
+		if errors.Is(err, engine.ErrInvalid) {
+			return "", false, nil
+		}
+		return sv.Skill.Description, ok, err
+	})
 	if err != nil {
 		return err
 	}

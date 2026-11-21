@@ -28,7 +28,7 @@ import (
 // SkillsExtension is the MCP Skills extension identifier.
 const SkillsExtension = "io.modelcontextprotocol/skills"
 
-const instructions = "This server delivers the agent skills assigned to you. Your client copies them into your skills automatically; you can also list them with skills/list and read files with resources/read. Assignments are managed by the owner at https://skills.example.com."
+const instructions = "This server delivers the agent skills assigned to you. Your client copies them into your skills automatically; you can also list them with skills/list and read files with resources/read. To find a skill you do not have, call search_skills (descriptions only); try one with read_skill and keep it with assign_skill, each under a session grant for that one skill. Assignments are managed by the owner at https://skills.example.com."
 
 // Identity returns the verified agent of a request ("" when absent).
 type Identity func(r *http.Request) string
@@ -37,6 +37,7 @@ type Identity func(r *http.Request) string
 type Delivery struct {
 	Engine   *engine.Engine
 	Identity Identity
+	Granted  GrantedSkill
 	Version  string
 	Log      *slog.Logger
 
@@ -70,9 +71,10 @@ func (d *Delivery) server(agent string) *agentServer {
 	if a, ok := d.servers[agent]; ok {
 		return a
 	}
-	caps := &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{ListChanged: true}}
+	caps := &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{ListChanged: true}, Tools: &mcp.ToolCapabilities{}}
 	caps.AddExtension(SkillsExtension, nil)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "skills-mcp", Version: d.Version}, &mcp.ServerOptions{Instructions: instructions, Capabilities: caps})
+	registerTools(srv)
 	a := &agentServer{srv: srv, uris: map[string]string{}}
 	d.servers[agent] = a
 	d.syncLocked(agent, a)
@@ -172,6 +174,8 @@ func (d *Delivery) reader(agent string, ref fileRef) mcp.ResourceHandler {
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{c}}, nil
 	}
 }
+
+func bytesReader(b []byte) *bytes.Reader { return bytes.NewReader(b) }
 
 func isText(b []byte) bool {
 	return bytes.IndexByte(b, 0) < 0 && strings.ToValidUTF8(string(b), "\uFFFD") == string(b)
@@ -287,6 +291,10 @@ func (d *Delivery) HandlerFor(identity Identity) http.Handler {
 				JSONRPC string          `json:"jsonrpc"`
 				ID      json.RawMessage `json:"id"`
 				Method  string          `json:"method"`
+				Params  struct {
+					Name      string          `json:"name"`
+					Arguments json.RawMessage `json:"arguments"`
+				} `json:"params"`
 			}
 			if json.Unmarshal(body, &msg) == nil && msg.Method == "skills/list" && msg.JSONRPC == "2.0" && len(msg.ID) > 0 {
 				res, err := d.SkillsList(agent)
@@ -297,6 +305,13 @@ func (d *Delivery) HandlerFor(identity Identity) http.Handler {
 				}
 				json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": res})
 				return
+			}
+			if json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call" && msg.JSONRPC == "2.0" && len(msg.ID) > 0 {
+				if res, ok := d.toolCall(r, agent, msg.Params.Name, msg.Params.Arguments); ok {
+					w.Header().Set("Content-Type", "application/json")
+					json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": res})
+					return
+				}
 			}
 		}
 		sdk.ServeHTTP(&sessionRecorder{ResponseWriter: w, d: d, agent: agent}, r)

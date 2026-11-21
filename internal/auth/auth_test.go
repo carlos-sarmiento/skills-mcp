@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -54,7 +55,7 @@ func TestAdminRoute(t *testing.T) {
 			t.Errorf("%s: capability %q want %q", body, got, want)
 		}
 	}
-	if _, err := ValidationPolicy(); err != nil {
+	if _, err := ValidationPolicy(func(context.Context, string) (string, bool, error) { return "", false, nil }); err != nil {
 		t.Fatalf("policy: %v", err)
 	}
 }

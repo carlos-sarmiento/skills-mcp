@@ -8,6 +8,9 @@ running sessions pick up changes immediately.
 - Agents: `/mcp` through Ilekun. It implements the MCP Skills extension
   (`skills/list`, `skill://<source>/<skill>/<file>` resources) and sends
   `notifications/resources/list_changed` when an agent's set changes.
+  Tools `search_skills`, `read_skill` and `assign_skill` let an agent find,
+  try and keep other skills, each read or assignment under a per-skill,
+  session-scoped grant.
 - Admin over MCP: `/mcp/admin` (grants `skills-mcp.read` and
   `skills-mcp.admin`). See [skills/skills-mcp/SKILL.md](skills/skills-mcp/SKILL.md).
 - Admin in a browser, behind a forward-auth gateway; members of `browser.allowed_groups` only. The
