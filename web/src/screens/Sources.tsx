@@ -124,6 +124,7 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
           <VStack gap={0.5}>
             <span title={absoluteTime(s.last_poll_at)}>{relativeTime(s.last_poll_at)}</span>
             {s.last_error && <Badge variant="error" label="Check failed" />}
+            {(s.invalid_skills?.length ?? 0) > 0 && <Badge variant="warning" label={`${s.invalid_skills!.length} broken`} />}
           </VStack>
         ),
       },
@@ -340,6 +341,32 @@ function SourceDetails({
             <VStack gap={2}>
               <Heading level={3}>Findings</Heading>
               <Findings source={source} />
+            </VStack>
+          )}
+          {(source.invalid_skills?.length ?? 0) > 0 && (
+            <VStack gap={2}>
+              <Banner
+                status="warning"
+                title={`${source.invalid_skills!.length} broken skill${source.invalid_skills!.length === 1 ? '' : 's'} not served`}
+                description="The rest of this source is served normally. Fix these in the repository; they return on the next commit."
+              />
+              <ul className="skill-list">
+                {source.invalid_skills!.map((inv) => (
+                  <li key={inv.dir}>
+                    <Text type="body" weight="semibold">
+                      {inv.name || inv.dir}
+                    </Text>
+                    <Text type="code" color="secondary">
+                      {inv.dir}
+                    </Text>
+                    {inv.problems.map((p) => (
+                      <Text key={p} type="supporting" color="secondary">
+                        {p}
+                      </Text>
+                    ))}
+                  </li>
+                ))}
+              </ul>
             </VStack>
           )}
           <VStack gap={2}>

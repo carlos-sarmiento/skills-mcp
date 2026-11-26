@@ -210,6 +210,17 @@ type Matrix struct {
 	Agents []string            `json:"agents"`
 	Skills []MatrixSkill       `json:"skills"`
 	Cells  map[string][]string `json:"cells"` // agent -> assigned skill keys
+	// Invalid lists skills that failed validation and are not served, with
+	// their reasons. They cannot be assigned until fixed in the repository.
+	Invalid []InvalidSkill `json:"invalid"`
+}
+
+// InvalidSkill is one broken skill of a source's head.
+type InvalidSkill struct {
+	Source   string   `json:"source"`
+	Dir      string   `json:"dir"`
+	Name     string   `json:"name,omitempty"`
+	Problems []string `json:"problems"`
 }
 
 // MatrixSkill is one column.
@@ -234,7 +245,7 @@ func (s *Service) Matrix(ctx context.Context) (Matrix, error) {
 	if err != nil {
 		return Matrix{}, err
 	}
-	m := Matrix{Agents: []string{}, Skills: []MatrixSkill{}, Cells: map[string][]string{}}
+	m := Matrix{Agents: []string{}, Skills: []MatrixSkill{}, Cells: map[string][]string{}, Invalid: []InvalidSkill{}}
 	for _, a := range agents {
 		m.Agents = append(m.Agents, a.ID)
 		m.Cells[a.ID] = a.Assigned
@@ -242,6 +253,9 @@ func (s *Service) Matrix(ctx context.Context) (Matrix, error) {
 	for _, src := range srcs {
 		for _, sk := range src.Skills {
 			m.Skills = append(m.Skills, MatrixSkill{Key: sk.Key, Source: src.ID, Name: sk.Name, Description: sk.Description, Category: sk.Category, Tags: sk.Tags, Serving: src.ServingSHA != "", Status: src.Status})
+		}
+		for _, inv := range src.InvalidSkills {
+			m.Invalid = append(m.Invalid, InvalidSkill{Source: src.ID, Dir: inv.Dir, Name: inv.Name, Problems: inv.Problems})
 		}
 	}
 	sort.Slice(m.Skills, func(i, j int) bool { return m.Skills[i].Key < m.Skills[j].Key })

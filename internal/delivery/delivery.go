@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -199,13 +200,75 @@ func (d *Delivery) SkillsList(agent string) (map[string]any, error) {
 			d.Log.Warn("skip skill with unreadable front matter", "skill", s.Key(), "err", err)
 			continue
 		}
-		var res []map[string]any
-		for _, f := range s.Skill.Files {
-			res = append(res, map[string]any{"uri": URI(s, f.Path), "digest": "sha256:" + f.SHA256, "size": f.Size})
+		entry := map[string]any{"uri": URI(s, "SKILL.md"), "frontmatter": fm, "resources": resources(s)}
+		if problem := CheckEntry(entry); problem != "" {
+			// Discovery should have caught this; never let one bad entry
+			// into the list, where a strict client rejects every skill.
+			d.Log.Warn("skip invalid skills/list entry", "skill", s.Key(), "problem", problem)
+			continue
 		}
-		skills = append(skills, map[string]any{"uri": URI(s, "SKILL.md"), "frontmatter": fm, "resources": res})
+		skills = append(skills, entry)
 	}
 	return map[string]any{"resultType": "complete", "skills": skills}, nil
+}
+
+func resources(s engine.Served) []map[string]any {
+	res := make([]map[string]any, 0, len(s.Skill.Files))
+	for _, f := range s.Skill.Files {
+		res = append(res, map[string]any{"uri": URI(s, f.Path), "digest": "sha256:" + f.SHA256, "size": f.Size})
+	}
+	return res
+}
+
+var digestRe = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
+// CheckEntry validates one skills/list entry against the SEP-2640 shape
+// agent clients enforce (clients reject the entry otherwise): a SKILL.md URI
+// whose last directory is the front matter name, string name and
+// description, JSON-encodable front matter, and 1–512 resources with a
+// sha256 digest and a non-negative size, SKILL.md among them, all under the
+// skill's directory. It returns "" when the entry is valid.
+func CheckEntry(entry map[string]any) string {
+	uri, _ := entry["uri"].(string)
+	if !strings.HasSuffix(uri, "/SKILL.md") {
+		return "uri does not name SKILL.md"
+	}
+	fm, ok := entry["frontmatter"].(map[string]any)
+	if !ok {
+		return "front matter is not a mapping"
+	}
+	name, ok1 := fm["name"].(string)
+	_, ok2 := fm["description"].(string)
+	if !ok1 || !ok2 {
+		return "front matter name and description must be strings"
+	}
+	prefix := strings.TrimSuffix(uri, "SKILL.md")
+	if !strings.HasSuffix(prefix, "/"+url.PathEscape(name)+"/") {
+		return "uri does not end in the front matter name"
+	}
+	if _, err := json.Marshal(fm); err != nil {
+		return "front matter is not JSON-encodable: " + err.Error()
+	}
+	res, ok := entry["resources"].([]map[string]any)
+	if !ok || len(res) == 0 || len(res) > 512 {
+		return "resources must list 1 to 512 files"
+	}
+	hasSkill := false
+	for _, r := range res {
+		u, _ := r["uri"].(string)
+		d, _ := r["digest"].(string)
+		size, ok := r["size"].(int64)
+		if !strings.HasPrefix(u, prefix) || len(u) == len(prefix) || !digestRe.MatchString(d) || !ok || size < 0 {
+			return "resource " + u + " is malformed"
+		}
+		if u == uri {
+			hasSkill = true
+		}
+	}
+	if !hasSkill {
+		return "resources do not include SKILL.md"
+	}
+	return ""
 }
 
 // frontMatter returns SKILL.md's front matter as a generic map, exactly as

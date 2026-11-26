@@ -299,9 +299,11 @@ func (e *Engine) recover(ctx context.Context) {
 			continue
 		}
 		if _, err := os.Stat(e.Git.SnapshotDir(s.ID, st.HeadSHA)); err == nil {
+			e.revalidate(ctx, s, st.HeadSHA)
 			continue
 		}
 		if _, err := e.Git.Snapshot(ctx, s.ID, st.HeadSHA); err == nil {
+			e.revalidate(ctx, s, st.HeadSHA)
 			continue
 		}
 		e.Log.Warn("recover: snapshot missing; source will re-sync", "source", s.ID, "commit", st.HeadSHA)
@@ -419,11 +421,12 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 	if err != nil {
 		return SyncResult{Err: err}
 	}
-	skills, err := discover.Find(dir, src.Subdir)
+	found, err := discover.Scan(dir, src.Subdir)
 	if err != nil {
 		// The previous head keeps its state; the error is shown on the source.
 		return SyncResult{Err: fmt.Errorf("discover %s: %w", short(sha), err)}
 	}
+	skills, invalid := found.Skills, toStore(found.Invalid)
 	state := ScanNotNeeded
 	if src.Kind == KindGitHub {
 		state = ScanPending
@@ -432,10 +435,11 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 	if err != nil {
 		e.Log.Warn("commit date", "source", src.ID, "commit", sha, "err", err)
 	}
-	if err := e.Store.RecordCommit(ctx, src.ID, sha, state, committedAt, skills); err != nil {
+	if err := e.Store.RecordCommit(ctx, src.ID, sha, state, committedAt, skills, invalid); err != nil {
 		return SyncResult{Err: err}
 	}
-	e.Store.Audit(ctx, "system", "sync", map[string]any{"source": src.ID, "commit": sha, "skills": len(skills)})
+	e.Store.Audit(ctx, "system", "sync", map[string]any{"source": src.ID, "commit": sha, "skills": len(skills), "invalid": len(invalid)})
+	e.reportInvalid(ctx, src, sha, invalid)
 	if src.Kind == KindGitHub {
 		e.scanCommit(ctx, src, sha)
 	}
@@ -447,6 +451,53 @@ func (e *Engine) sync(ctx context.Context, src store.Source) SyncResult {
 		e.Log.Warn("prune snapshots", "source", src.ID, "err", err)
 	}
 	return SyncResult{HeadSHA: sha, Changed: true}
+}
+
+func toStore(in []discover.Invalid) []store.InvalidSkill {
+	out := make([]store.InvalidSkill, 0, len(in))
+	for _, i := range in {
+		out = append(out, store.InvalidSkill{Dir: i.Dir, Name: i.Name, Problems: i.Problems})
+	}
+	return out
+}
+
+// reportInvalid logs invalid skills and publishes one Herald event per
+// source commit that has any (the outbox dedupes by event ID).
+func (e *Engine) reportInvalid(ctx context.Context, src store.Source, sha string, invalid []store.InvalidSkill) {
+	if len(invalid) == 0 {
+		return
+	}
+	for _, i := range invalid {
+		e.Log.Warn("invalid skill not served", "source", src.ID, "commit", short(sha), "dir", i.Dir, "problems", strings.Join(i.Problems, "; "))
+	}
+	if e.Publisher == nil {
+		return
+	}
+	if err := e.Publisher.Enqueue(ctx, herald.Invalid(src.ID, src.URL, sha, invalid, time.Now())); err != nil {
+		e.Log.Error("queue invalid-skills event", "source", src.ID, "err", err)
+	}
+}
+
+// revalidate re-runs discovery on a source's head so commits synced before
+// a validation rule existed are checked by it too. Skills that now fail
+// stop serving; their reasons are recorded and published.
+func (e *Engine) revalidate(ctx context.Context, src store.Source, sha string) {
+	dir := e.Git.SnapshotDir(src.ID, sha)
+	found, err := discover.Scan(dir, src.Subdir)
+	if err != nil {
+		e.Log.Warn("revalidate", "source", src.ID, "commit", short(sha), "err", err)
+		return
+	}
+	valid := make([]string, 0, len(found.Skills))
+	for _, s := range found.Skills {
+		valid = append(valid, s.Name)
+	}
+	invalid := toStore(found.Invalid)
+	if err := e.Store.SetValidation(ctx, src.ID, sha, valid, invalid); err != nil {
+		e.Log.Error("revalidate: store", "source", src.ID, "err", err)
+		return
+	}
+	e.reportInvalid(ctx, src, sha, invalid)
 }
 
 // backfill records what commits synced by an older version lack: the commit
@@ -637,25 +688,28 @@ func (e *Engine) Rescan(ctx context.Context, sourceID, by string) error {
 
 // SourceView is a source as shown to admins (never the token).
 type SourceView struct {
-	ID         string       `json:"id"`
-	Kind       string       `json:"kind"`
-	URL        string       `json:"url"`
-	Branch     string       `json:"branch"`
-	Subdir     string       `json:"subdir"`
-	HasToken   bool         `json:"has_token"`
-	Status     string       `json:"status"`
-	HeadSHA    string       `json:"head_sha"`
-	ServingSHA string       `json:"serving_sha"`
-	ScanState  string       `json:"scan_state"`
-	ApprovedBy string       `json:"approved_by,omitempty"`
-	LastPollAt time.Time    `json:"last_poll_at"`
-	LastSyncAt time.Time    `json:"last_sync_at"`
-	CommitAt   time.Time    `json:"commit_at"`
-	PollEvery  int64        `json:"poll_every_seconds"`
-	LastError  string       `json:"last_error"`
-	Skills     []SkillView  `json:"skills"`
-	Scan       *scan.Report `json:"scan,omitempty"`
-	ScanError  string       `json:"scan_error,omitempty"`
+	ID         string      `json:"id"`
+	Kind       string      `json:"kind"`
+	URL        string      `json:"url"`
+	Branch     string      `json:"branch"`
+	Subdir     string      `json:"subdir"`
+	HasToken   bool        `json:"has_token"`
+	Status     string      `json:"status"`
+	HeadSHA    string      `json:"head_sha"`
+	ServingSHA string      `json:"serving_sha"`
+	ScanState  string      `json:"scan_state"`
+	ApprovedBy string      `json:"approved_by,omitempty"`
+	LastPollAt time.Time   `json:"last_poll_at"`
+	LastSyncAt time.Time   `json:"last_sync_at"`
+	CommitAt   time.Time   `json:"commit_at"`
+	PollEvery  int64       `json:"poll_every_seconds"`
+	LastError  string      `json:"last_error"`
+	Skills     []SkillView `json:"skills"`
+	// InvalidSkills are the head's skill directories that failed validation
+	// and are not served; the rest of the source serves normally.
+	InvalidSkills []store.InvalidSkill `json:"invalid_skills"`
+	Scan          *scan.Report         `json:"scan,omitempty"`
+	ScanError     string               `json:"scan_error,omitempty"`
 }
 
 // SkillView is a skill as shown to admins.
@@ -701,12 +755,15 @@ func (e *Engine) view(ctx context.Context, s store.Source) (SourceView, error) {
 		return SourceView{}, err
 	}
 	v := SourceView{ID: s.ID, Kind: s.Kind, URL: s.URL, Branch: s.Branch, Subdir: s.Subdir, HasToken: s.HasToken(),
-		HeadSHA: st.HeadSHA, PollEvery: int64(e.PollEvery[s.Kind] / time.Second), LastPollAt: st.LastPollAt, LastSyncAt: st.LastSyncAt, LastError: st.LastError, Skills: []SkillView{}}
+		HeadSHA: st.HeadSHA, PollEvery: int64(e.PollEvery[s.Kind] / time.Second), LastPollAt: st.LastPollAt, LastSyncAt: st.LastSyncAt, LastError: st.LastError, Skills: []SkillView{}, InvalidSkills: []store.InvalidSkill{}}
 	var head *store.Commit
 	if st.HeadSHA != "" {
 		if c, err := e.Store.GetCommit(ctx, s.ID, st.HeadSHA); err == nil {
 			head = &c
 			v.ScanState, v.ApprovedBy, v.CommitAt = c.ScanState, c.ApprovedBy, c.CommittedAt
+			if c.InvalidSkills != nil {
+				v.InvalidSkills = c.InvalidSkills
+			}
 			if c.ScanReport != "" {
 				var r scan.Report
 				if json.Unmarshal([]byte(c.ScanReport), &r) == nil && r.Results != nil {

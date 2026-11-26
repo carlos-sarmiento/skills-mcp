@@ -175,15 +175,99 @@ func TestInternalSourceServesAndUpdatesLive(t *testing.T) {
 	if v.Status != StatusServing || len(v.Skills) != 2 || v.ScanState != ScanNotNeeded {
 		t.Fatalf("view = %+v", v)
 	}
-	// A broken commit keeps the previous head serving and shows the error.
-	os.WriteFile(filepath.Join(repo, "alpha", "SKILL.md"), []byte("no front matter"), 0o644)
+	// A source-level error (two skills with one name) keeps the previous
+	// head serving and shows the error.
+	put(t, repo, "gamma", "one")
+	os.WriteFile(filepath.Join(repo, "gamma", "SKILL.md"), []byte("---\nname: beta\ndescription: twin\n---\n"), 0o644)
 	commit(t, repo)
 	if res := r.e.Sync(ctx, "kit"); res.Err == nil {
-		t.Fatal("broken commit synced")
+		t.Fatal("duplicate-name commit synced")
 	}
 	v, _ = r.e.Source(ctx, "kit")
 	if v.Status != StatusServing || v.LastError == "" {
 		t.Fatalf("after broken commit = %+v", v)
+	}
+}
+
+// A broken skill is held back with its reasons and an event; every other
+// skill of the commit still serves.
+func TestBrokenSkillDoesNotBlockOthers(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	repo := t.TempDir()
+	run(t, repo, "init", "-q", "-b", "main")
+	put(t, repo, "alpha", "one")
+	put(t, repo, "beta", "one")
+	commit(t, repo)
+	r.addRaw(t, "kit", KindInternal, repo)
+	if res := r.e.Sync(ctx, "kit"); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if err := r.e.Assign(ctx, "oli", []string{"kit/alpha", "kit/beta"}, "human:carlos"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(repo, "alpha", "SKILL.md"), []byte("no front matter"), 0o644)
+	commit(t, repo)
+	if res := r.e.Sync(ctx, "kit"); res.Err != nil {
+		t.Fatalf("one broken skill failed the sync: %v", res.Err)
+	}
+	if got := keys(r.e.For("oli")); got != "kit/beta" {
+		t.Fatalf("oli = %s; want kit/beta still served", got)
+	}
+	v, _ := r.e.Source(ctx, "kit")
+	if v.Status != StatusServing || v.LastError != "" || len(v.Skills) != 1 || len(v.InvalidSkills) != 1 ||
+		v.InvalidSkills[0].Dir != "alpha" || !strings.Contains(strings.Join(v.InvalidSkills[0].Problems, ";"), "front matter") {
+		t.Fatalf("view = %+v", v)
+	}
+	if n := len(r.pub.events); n != 1 || r.pub.events[0].EventType != "invalid_skills" || r.pub.events[0].Data["skills"].([]string)[0] != "alpha" {
+		t.Fatalf("events = %+v", r.pub.events)
+	}
+	if err := r.e.Assign(ctx, "felix", []string{"kit/alpha"}, "x"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("assigning a broken skill = %v", err)
+	}
+	// Fixed in the next commit: it serves again and the report clears.
+	put(t, repo, "alpha", "fixed")
+	commit(t, repo)
+	r.e.Sync(ctx, "kit")
+	if got := keys(r.e.For("oli")); got != "kit/alpha,kit/beta" {
+		t.Fatalf("after fix = %s", got)
+	}
+	if v, _ := r.e.Source(ctx, "kit"); len(v.InvalidSkills) != 0 {
+		t.Fatalf("invalid after fix = %+v", v.InvalidSkills)
+	}
+}
+
+// Startup re-validates the stored head, so a commit synced before a rule
+// existed stops serving a skill that now fails it.
+func TestRecoverRevalidatesStoredHead(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	repo := t.TempDir()
+	run(t, repo, "init", "-q", "-b", "main")
+	put(t, repo, "alpha", "one")
+	put(t, repo, "beta", "one")
+	commit(t, repo)
+	r.addRaw(t, "kit", KindInternal, repo)
+	if res := r.e.Sync(ctx, "kit"); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	st, _ := r.e.Store.GetState(ctx, "kit")
+	// Simulate a rule added later: the stored snapshot gains a problem the
+	// old discovery did not check.
+	p := filepath.Join(r.e.Git.SnapshotDir("kit", st.HeadSHA), "beta", "SKILL.md")
+	os.Chmod(filepath.Dir(p), 0o755)
+	os.Chmod(p, 0o644)
+	if err := os.WriteFile(p, []byte("---\nname: beta\ndescription: d\nupdated: 2026-11-25\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.e.Assign(ctx, "oli", []string{"kit/alpha", "kit/beta"}, "human:carlos")
+	r.e.Start(ctx)
+	if got := keys(r.e.For("oli")); got != "kit/alpha" {
+		t.Fatalf("oli = %s; want beta dropped by revalidation", got)
+	}
+	v, _ := r.e.Source(ctx, "kit")
+	if len(v.InvalidSkills) != 1 || v.InvalidSkills[0].Name != "beta" {
+		t.Fatalf("invalid = %+v", v.InvalidSkills)
 	}
 }
 

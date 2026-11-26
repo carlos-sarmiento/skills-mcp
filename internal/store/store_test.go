@@ -35,14 +35,14 @@ func TestSourceCommitSkillLifecycle(t *testing.T) {
 		t.Fatalf("get = %+v %v", got, err)
 	}
 	sk := []Skill{{Name: "a", Description: "A", Dir: "a", Tags: []string{"docs", "office"}, Files: []File{{Path: "SKILL.md", Size: 3, SHA256: "x"}}}}
-	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Unix(1700000000, 0), sk); err != nil {
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Unix(1700000000, 0), sk, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Re-sync of the same commit keeps its scan state and skills.
 	if err := s.SetScanResult(ctx, "ext", "c1", "flagged", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Time{}, nil); err != nil {
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Time{}, sk, nil); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.GetCommit(ctx, "ext", "c1")
@@ -55,6 +55,24 @@ func TestSourceCommitSkillLifecycle(t *testing.T) {
 	skills, err := s.Skills(ctx, "ext", "c1")
 	if err != nil || len(skills) != 1 || skills[0].Files[0].Path != "SKILL.md" {
 		t.Fatalf("skills = %+v %v", skills, err)
+	}
+	// Re-sync under newer validation rules: the commit's skills and invalid
+	// list follow the latest discovery, scan state stays.
+	inv := []InvalidSkill{{Dir: "a", Name: "a", Problems: []string{"front matter updated is a YAML date; quote it"}}}
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Time{}, nil, inv); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.GetCommit(ctx, "ext", "c1"); c.ScanState != "flagged" || len(c.InvalidSkills) != 1 || c.InvalidSkills[0].Dir != "a" {
+		t.Fatalf("revalidated commit = %+v", c)
+	}
+	if left, _ := s.Skills(ctx, "ext", "c1"); len(left) != 0 {
+		t.Fatalf("invalid skill still stored: %+v", left)
+	}
+	if err := s.RecordCommit(ctx, "ext", "c1", "pending", time.Time{}, sk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := s.GetCommit(ctx, "ext", "c1"); len(c.InvalidSkills) != 0 {
+		t.Fatalf("fixed commit still invalid: %+v", c.InvalidSkills)
 	}
 	st, _ := s.GetState(ctx, "ext")
 	if st.HeadSHA != "c1" {

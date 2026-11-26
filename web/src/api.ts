@@ -16,6 +16,8 @@ export type SkillView = {
 export type Finding = { file: string; category: string; evidence: string; explanation: string };
 export type ScanResult = { skill: string; verdict: 'clean' | 'flagged'; findings: Finding[] };
 
+export type InvalidSkill = { dir: string; name?: string; problems: string[] };
+
 export type Source = {
   id: string;
   kind: SourceKind;
@@ -34,6 +36,8 @@ export type Source = {
   poll_every_seconds: number;
   last_error: string;
   skills: SkillView[];
+  /** Skills at the head that failed validation and are not served. */
+  invalid_skills?: InvalidSkill[];
   scan?: { model: string; results: ScanResult[] };
   scan_error?: string;
 };
@@ -57,7 +61,12 @@ export type MatrixSkill = {
   serving: boolean;
   status: SourceStatus;
 };
-export type Matrix = { agents: string[]; skills: MatrixSkill[]; cells: Record<string, string[]> };
+export type Matrix = {
+  agents: string[];
+  skills: MatrixSkill[];
+  cells: Record<string, string[]>;
+  invalid?: (InvalidSkill & { source: string })[];
+};
 
 export type Agent = {
   id: string;

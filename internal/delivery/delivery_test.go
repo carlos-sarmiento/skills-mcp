@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -266,6 +267,42 @@ func TestSkillsList(t *testing.T) {
 	}
 	if out := rpc(t, srv.URL, "", `{"jsonrpc":"2.0","id":1,"method":"skills/list"}`); out["_status"] != 401 {
 		t.Fatalf("anonymous status = %v", out["_status"])
+	}
+}
+
+func TestCheckEntry(t *testing.T) {
+	dig := "sha256:" + strings.Repeat("a", 64)
+	good := func() map[string]any {
+		return map[string]any{
+			"uri":         "skill://kit/alpha/SKILL.md",
+			"frontmatter": map[string]any{"name": "alpha", "description": "d"},
+			"resources": []map[string]any{
+				{"uri": "skill://kit/alpha/SKILL.md", "digest": dig, "size": int64(3)},
+				{"uri": "skill://kit/alpha/ref/x.md", "digest": dig, "size": int64(0)},
+			},
+		}
+	}
+	if p := CheckEntry(good()); p != "" {
+		t.Fatalf("good entry: %s", p)
+	}
+	cases := map[string]func(m map[string]any){
+		"no resources":     func(m map[string]any) { delete(m, "resources") },
+		"empty resources":  func(m map[string]any) { m["resources"] = []map[string]any{} },
+		"no SKILL.md":      func(m map[string]any) { m["resources"] = m["resources"].([]map[string]any)[1:] },
+		"bad digest":       func(m map[string]any) { m["resources"].([]map[string]any)[0]["digest"] = "md5:x" },
+		"negative size":    func(m map[string]any) { m["resources"].([]map[string]any)[0]["size"] = int64(-1) },
+		"escapes dir":      func(m map[string]any) { m["resources"].([]map[string]any)[1]["uri"] = "skill://kit/beta/x.md" },
+		"name mismatch":    func(m map[string]any) { m["frontmatter"].(map[string]any)["name"] = "beta" },
+		"numeric desc":     func(m map[string]any) { m["frontmatter"].(map[string]any)["description"] = 3 },
+		"unencodable":      func(m map[string]any) { m["frontmatter"].(map[string]any)["x"] = math.NaN() },
+		"uri not SKILL.md": func(m map[string]any) { m["uri"] = "skill://kit/alpha/README.md" },
+	}
+	for name, mut := range cases {
+		m := good()
+		mut(m)
+		if CheckEntry(m) == "" {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 

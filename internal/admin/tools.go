@@ -71,7 +71,7 @@ func NewServer(s *Service, principal func(context.Context) string, version strin
 		}
 	}
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_sources", Description: "List skill sources (git repositories) with status, head and serving commit, scan state and their skills.", Annotations: ro},
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_sources", Description: "List skill sources (git repositories) with status, head and serving commit, scan state, their skills, and invalid_skills: skills that failed validation and are not served, with reasons.", Annotations: ro},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, sourcesOut, error) {
 			v, err := s.Sources(ctx)
 			return nil, sourcesOut{Sources: v}, wrap(err)
@@ -118,7 +118,7 @@ func NewServer(s *Service, principal func(context.Context) string, version strin
 			v, err := s.Source(ctx, in.ID)
 			return nil, sourceOut{Source: v}, wrap(err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "list_skills", Description: "The agents × skills matrix: every skill (key, description, category, tags, serving) and each agent's assigned skill keys.", Annotations: ro},
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_skills", Description: "The agents × skills matrix: every skill (key, description, category, tags, serving), each agent's assigned skill keys, and invalid: broken skills that are not served, with the reasons to fix in their repository.", Annotations: ro},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, Matrix, error) {
 			m, err := s.Matrix(ctx)
 			return nil, m, wrap(err)

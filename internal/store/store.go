@@ -113,6 +113,7 @@ func Open(path string) (*Store, error) {
 var addedColumns = []struct{ table, column, decl string }{
 	{"commits", "committed_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"skills", "tags", "TEXT NOT NULL DEFAULT '[]'"},
+	{"commits", "invalid_skills", "TEXT NOT NULL DEFAULT '[]'"},
 }
 
 func migrate(db *sql.DB) error {
@@ -157,6 +158,50 @@ func (s *Store) SetCommittedAt(ctx context.Context, sourceID, sha string, at tim
 	return err
 }
 
+// SetValidation records a re-validation of a stored commit: the current
+// invalid list replaces the old one, and skills that no longer pass are
+// removed from the commit's servable skills (revalidating commits synced
+// before a check existed). Valid skills already stored are kept as they are.
+func (s *Store) SetValidation(ctx context.Context, sourceID, sha string, valid []string, invalid []InvalidSkill) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE commits SET invalid_skills=? WHERE source_id=? AND sha=?", invalidJSON(invalid), sourceID, sha); err != nil {
+		return err
+	}
+	keep := map[string]bool{}
+	for _, n := range valid {
+		keep[n] = true
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM skills WHERE source_id=? AND sha=?", sourceID, sha)
+	if err != nil {
+		return err
+	}
+	var drop []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return err
+		}
+		if !keep[n] {
+			drop = append(drop, n)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, n := range drop {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM skills WHERE source_id=? AND sha=? AND name=?", sourceID, sha, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // SetSkillTags records the tags of one skill at one commit.
 func (s *Store) SetSkillTags(ctx context.Context, sourceID, sha, name string, tags []string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE skills SET tags=? WHERE source_id=? AND sha=? AND name=?", tagsJSON(tags), sourceID, sha, name)
@@ -199,6 +244,24 @@ type Commit struct {
 	ScannedAt             time.Time
 	ApprovedBy            string
 	ApprovedAt            time.Time
+	// InvalidSkills are skill directories of this commit that failed
+	// validation and are never served, each with its reasons.
+	InvalidSkills []InvalidSkill
+}
+
+// InvalidSkill is a skill directory that cannot be served.
+type InvalidSkill struct {
+	Dir      string   `json:"dir"`
+	Name     string   `json:"name,omitempty"`
+	Problems []string `json:"problems"`
+}
+
+func invalidJSON(v []InvalidSkill) string {
+	if v == nil {
+		v = []InvalidSkill{}
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // Approved reports whether the owner approved this flagged commit.
@@ -355,27 +418,38 @@ func (s *Store) MarkPolled(ctx context.Context, id, errText string) error {
 // RecordCommit stores a newly synced commit with its skills and moves the
 // source head to it, in one transaction. An existing commit row is kept
 // (its scan and approval survive a re-sync).
-func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState string, committedAt time.Time, skills []Skill) error {
+func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState string, committedAt time.Time, skills []Skill, invalid []InvalidSkill) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	n := now()
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits(source_id,sha,fetched_at,scan_state,committed_at) VALUES(?,?,?,?,?)`, sourceID, sha, n, scanState, unixOf(committedAt))
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits(source_id,sha,fetched_at,scan_state,committed_at,invalid_skills) VALUES(?,?,?,?,?,?)`, sourceID, sha, n, scanState, unixOf(committedAt), invalidJSON(invalid))
 	if err != nil {
 		return err
 	}
-	if added, _ := res.RowsAffected(); added == 1 {
-		for _, sk := range skills {
-			files, err := json.Marshal(sk.Files)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO skills(source_id,sha,name,description,dir,files,tags) VALUES(?,?,?,?,?,?,?)`,
-				sourceID, sha, sk.Name, sk.Description, sk.Dir, string(files), tagsJSON(sk.Tags)); err != nil {
-				return err
-			}
+	if added, _ := res.RowsAffected(); added == 0 {
+		// The commit is already known (a revert to it, or a re-sync after
+		// the cache was lost). Its bytes are the same, but the validation
+		// rules may not be: apply this discovery's result so a skill that
+		// now fails stops serving and one that now passes serves again.
+		// Scan state and approval stay on the commit row.
+		if _, err := tx.ExecContext(ctx, "UPDATE commits SET invalid_skills=? WHERE source_id=? AND sha=?", invalidJSON(invalid), sourceID, sha); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM skills WHERE source_id=? AND sha=?", sourceID, sha); err != nil {
+			return err
+		}
+	}
+	for _, sk := range skills {
+		files, err := json.Marshal(sk.Files)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO skills(source_id,sha,name,description,dir,files,tags) VALUES(?,?,?,?,?,?,?)`,
+			sourceID, sha, sk.Name, sk.Description, sk.Dir, string(files), tagsJSON(sk.Tags)); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE source_state SET head_sha=?, last_sync_at=?, last_poll_at=?, last_error='' WHERE source_id=?`, sha, n, n, sourceID); err != nil {
@@ -384,13 +458,19 @@ func (s *Store) RecordCommit(ctx context.Context, sourceID, sha, scanState strin
 	return tx.Commit()
 }
 
-const commitCols = `source_id,sha,fetched_at,scan_state,scan_report,scan_attempts,scanned_at,approved_by,approved_at,committed_at`
+const commitCols = `source_id,sha,fetched_at,scan_state,scan_report,scan_attempts,scanned_at,approved_by,approved_at,committed_at,invalid_skills`
 
 func scanCommit(r interface{ Scan(...any) error }) (Commit, error) {
 	var c Commit
 	var f, sc, a, ca int64
-	err := r.Scan(&c.SourceID, &c.SHA, &f, &c.ScanState, &c.ScanReport, &c.ScanAttempts, &sc, &c.ApprovedBy, &a, &ca)
+	var inv string
+	err := r.Scan(&c.SourceID, &c.SHA, &f, &c.ScanState, &c.ScanReport, &c.ScanAttempts, &sc, &c.ApprovedBy, &a, &ca, &inv)
 	c.FetchedAt, c.ScannedAt, c.ApprovedAt, c.CommittedAt = t(f), t(sc), t(a), t(ca)
+	if err == nil {
+		if jerr := json.Unmarshal([]byte(inv), &c.InvalidSkills); jerr != nil {
+			c.InvalidSkills = nil
+		}
+	}
 	return c, err
 }
 

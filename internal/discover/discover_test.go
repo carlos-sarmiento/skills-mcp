@@ -72,11 +72,88 @@ func TestFindErrors(t *testing.T) {
 	}
 	root2 := t.TempDir()
 	write(t, root2, "a/SKILL.md", "# no front matter")
-	if _, err := Find(root2, ""); err == nil {
-		t.Fatal("missing front matter accepted")
+	if got, err := Find(root2, ""); err != nil || len(got) != 0 {
+		t.Fatalf("missing front matter = %v, %v; want skipped, no error", got, err)
 	}
 	if _, err := Find(root2, "missing"); err == nil {
 		t.Fatal("missing subdir accepted")
+	}
+}
+
+// One broken skill is held back with its reasons; the rest still serve
+//.
+func TestScanIsolatesBrokenSkills(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "good/SKILL.md", skill("good"))
+	write(t, root, "good/ref.md", "fine")
+	write(t, root, "nofm/SKILL.md", "# no front matter")
+	write(t, root, "badname/SKILL.md", "---\nname: Bad Name\ndescription: x\n---\n")
+	write(t, root, "date/SKILL.md", "---\nname: dated\ndescription: d\nupdated: 2026-11-25\n---\n")
+	write(t, root, "nan/SKILL.md", "---\nname: nan\ndescription: d\nweight: .nan\n---\n")
+	write(t, root, "numname/SKILL.md", "---\nname: 123\ndescription: d\n---\n")
+	write(t, root, "intkey/SKILL.md", "---\nname: intkey\ndescription: d\nmetadata:\n  1: one\n---\n")
+	write(t, root, "alias/SKILL.md", "---\nname: alias\ndescription: &d text\nsummary: *d\n---\n")
+	write(t, root, "latin1/SKILL.md", "---\nname: latin1\ndescription: caf\xe9\n---\n")
+	// Root (as in CI) reads mode-0 files, so only test that unprivileged.
+	canDeny := os.Geteuid() != 0
+	if canDeny {
+		write(t, root, "unreadable/SKILL.md", skill("unreadable"))
+		write(t, root, "unreadable/secret.md", "x")
+		if err := os.Chmod(filepath.Join(root, "unreadable/secret.md"), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Scan(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Skills) != 1 || res.Skills[0].Name != "good" || len(res.Skills[0].Files) != 2 {
+		t.Fatalf("servable = %+v; want only good with 2 files", res.Skills)
+	}
+	want := map[string]string{
+		"nofm":    "no YAML front matter",
+		"badname": "not a valid skill name",
+		"date":    "updated is a YAML date",
+		"nan":     "weight is not a finite number",
+		"numname": "name must be a string",
+		"intkey":  "is not a string",
+		"alias":   "uses a YAML alias",
+		"latin1":  "not valid UTF-8",
+	}
+	if canDeny {
+		want["unreadable"] = "secret.md is unreadable"
+	}
+	got := map[string]Invalid{}
+	for _, inv := range res.Invalid {
+		got[inv.Dir] = inv
+	}
+	for dir, frag := range want {
+		inv, ok := got[dir]
+		if !ok {
+			t.Errorf("%s: not reported invalid", dir)
+			continue
+		}
+		if !strings.Contains(strings.Join(inv.Problems, "; "), frag) {
+			t.Errorf("%s: problems %q lack %q", dir, inv.Problems, frag)
+		}
+	}
+	if got["date"].Name != "dated" || got["badname"].Name != "" {
+		t.Errorf("names: date=%q badname=%q", got["date"].Name, got["badname"].Name)
+	}
+	// A broken skill's name does not count as taken: a valid skill with the
+	// same name still serves.
+	write(t, root, "good2/SKILL.md", skill("dated"))
+	res, err = Scan(root, "")
+	if err != nil || len(res.Skills) != 2 {
+		t.Fatalf("after valid twin: %d skills, %v", len(res.Skills), err)
+	}
+}
+
+func TestPathProblem(t *testing.T) {
+	for in, bad := range map[string]bool{"SKILL.md": false, "a/b.md": false, "a\\b.md": true, "a/\x00": true, "\xff.md": true} {
+		if (PathProblem(in) != "") != bad {
+			t.Errorf("%q: %q", in, PathProblem(in))
+		}
 	}
 }
 

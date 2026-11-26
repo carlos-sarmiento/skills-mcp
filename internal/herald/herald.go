@@ -27,6 +27,8 @@ var Catalog = map[string]any{
 		}},
 		"event_types": []any{map[string]any{
 			"name": "flagged", "description": "A new commit of a GitHub source was flagged by the safety scan; none of its skills are served until approved",
+		}, map[string]any{
+			"name": "invalid_skills", "description": "Skills in a source commit failed validation (broken front matter, unreadable or unservable files); those skills are not served, the rest of the source is",
 		}},
 	}},
 }
@@ -59,6 +61,30 @@ func Flagged(sourceID, repoURL, sha string, skills []string, reasons map[string]
 		Key: Key{Type: "source_id", Value: sourceID}, OccurredAt: at.UTC().Format(time.RFC3339),
 		Message: msg,
 		Data:    map[string]any{"repo": repoURL, "commit": sha, "skills": skills, "reasons": reasons},
+	}
+}
+
+// Invalid builds the event for a commit with skills that failed validation.
+func Invalid(sourceID, repoURL, sha string, invalid []store.InvalidSkill, at time.Time) Event {
+	names := make([]string, 0, len(invalid))
+	reasons := map[string][]string{}
+	for _, i := range invalid {
+		label := i.Dir
+		if i.Name != "" {
+			label = i.Name
+		}
+		names = append(names, label)
+		reasons[label] = i.Problems
+	}
+	msg := fmt.Sprintf("skills-mcp is not serving %d broken skill(s) from %s at commit %s: %s. The rest of the source serves normally. Fix them in the repository; details in https://skills.example.com.", len(invalid), sourceID, short(sha), strings.Join(names, ", "))
+	if len(msg) > 1900 {
+		msg = msg[:1900] + "…"
+	}
+	return Event{
+		EventID: "invalid-" + sourceID + "-" + sha, Category: "sources", EventType: "invalid_skills",
+		Key: Key{Type: "source_id", Value: sourceID}, OccurredAt: at.UTC().Format(time.RFC3339),
+		Message: msg,
+		Data:    map[string]any{"repo": repoURL, "commit": sha, "skills": names, "reasons": reasons},
 	}
 }
 
