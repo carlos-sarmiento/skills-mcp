@@ -5,7 +5,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { PowerSearch, type PowerSearchFilter } from '@astryxdesign/core/PowerSearch';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { api, errorMessage, type Activity as Entry } from '../api';
+import { api, errorMessage, type Activity as Entry, type Names } from '../api';
 import { absoluteTime, principalLabel, relativeTime } from '../format';
 import { eventSummary } from '../activityFormat';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -28,6 +28,7 @@ export function detailText(detail: string): string {
 export function Activity({ selfSubject }: { selfSubject: string }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [nextBefore, setNextBefore] = useState<number | undefined>(undefined);
+  const [names, setNames] = useState<Names>({});
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<readonly PowerSearchFilter[]>([]);
   const { query, ignored } = activityQuery(filters);
@@ -47,6 +48,7 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
         if (mine !== seq.current) return;
         setEntries(p.activity);
         setNextBefore(p.nextBefore);
+        setNames(p.names);
       })
       .catch((e) => {
         if (mine === seq.current) setError(errorMessage(e));
@@ -66,6 +68,7 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
       if (mine !== seq.current) return;
       setEntries((cur) => [...(cur ?? []), ...p.activity]);
       setNextBefore(p.nextBefore);
+      setNames((cur) => ({ ...cur, ...p.names }));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -107,7 +110,7 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
                 <div className="activity-head">
                   <strong>{eventSummary(e)}</strong>
                   <span className="activity-meta">
-                    {principalLabel(e.principal, selfSubject)} · <time dateTime={e.at} title={absoluteTime(e.at)}>{relativeTime(e.at)}</time>
+                    {principalLabel(e.principal, selfSubject, names)} · <time dateTime={e.at} title={absoluteTime(e.at)}>{relativeTime(e.at)}</time>
                   </span>
                 </div>
                 <div className="activity-detail"><code>{e.action}</code> {detailText(e.detail)}</div>

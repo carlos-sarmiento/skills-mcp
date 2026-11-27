@@ -170,8 +170,12 @@ export const api = {
     request<void>('POST', `/api/agents/${enc(agent)}/assign`, { skills }),
   unassign: (agent: string, skills: string[]) =>
     request<void>('POST', `/api/agents/${enc(agent)}/unassign`, { skills }),
+  // names maps principals to the display name the gateway last gave them.
   activity: (limit = 100) =>
-    request<{ activity: Activity[] }>('GET', `/api/activity?limit=${limit}`).then((r) => r.activity),
+    request<{ activity: Activity[]; names?: Names }>('GET', `/api/activity?limit=${limit}`).then((r) => ({
+      activity: r.activity,
+      names: r.names ?? {},
+    })),
   // activityPage reads one page, newest first. Pass the previous page's
   // nextBefore as before for older records; nextBefore is absent at the end.
   activityPage: (q: ActivityPageQuery) => {
@@ -180,12 +184,15 @@ export const api = {
     if (q.text?.trim()) p.set('q', q.text.trim());
     if (q.action) p.set('action', q.action);
     if (q.principal) p.set('principal', q.principal);
-    return request<{ activity: Activity[]; next_before?: number }>('GET', `/api/activity?${p}`).then((r) => ({
+    return request<{ activity: Activity[]; next_before?: number; names?: Names }>('GET', `/api/activity?${p}`).then((r) => ({
       activity: r.activity,
       nextBefore: r.next_before,
+      names: r.names ?? {},
     }));
   },
 };
+
+export type Names = Record<string, string>;
 
 // ActivityPageQuery is every GET /api/activity parameter. The Activity
 // screen's filters are typed against it, so a filter field the request does

@@ -307,6 +307,25 @@ func (s *Service) QueryActivity(ctx context.Context, q ActivityQuery) ([]Activit
 	return out, nil
 }
 
+// RememberName records a principal's display name; see store.RememberName.
+func (s *Service) RememberName(ctx context.Context, principal, name string) error {
+	return s.Store.RememberName(ctx, principal, name)
+}
+
+// Names maps the principals of the given records to their last known
+// display names. Principals without one are left out.
+func (s *Service) Names(ctx context.Context, acts []Activity) (map[string]string, error) {
+	seen := map[string]bool{}
+	var ps []string
+	for _, a := range acts {
+		if !seen[a.Principal] {
+			seen[a.Principal] = true
+			ps = append(ps, a.Principal)
+		}
+	}
+	return s.Store.Names(ctx, ps)
+}
+
 // IsInvalid reports a caller error.
 func IsInvalid(err error) bool { return errors.Is(err, engine.ErrInvalid) }
 

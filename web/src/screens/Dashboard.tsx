@@ -82,7 +82,8 @@ export function Dashboard({ selfSubject }: { selfSubject: string }) {
   const health = useRead(readHealth);
   const changes = useRead(readChanges);
   const [sources, agents] = health.data ?? [[], []];
-  const activity = changes.data;
+  const activity = changes.data?.activity;
+  const names = changes.data?.names;
   const issues = attention(sources, agents);
   const serving = sources.filter((s) => s.status === 'serving').length;
   const skills = sources.reduce((n, s) => n + (s.serving_sha ? s.skills.length : 0), 0);
@@ -168,7 +169,7 @@ export function Dashboard({ selfSubject }: { selfSubject: string }) {
                     <Text type="body" weight="semibold">{eventSummary(a)}</Text>
                     <span title={absoluteTime(a.at)}><Text type="supporting" color="secondary">{relativeTime(a.at)}</Text></span>
                     <Text type="supporting" color="secondary">
-                      {principalLabel(a.principal, selfSubject)}
+                      {principalLabel(a.principal, selfSubject, names)}
                     </Text>
                   </li>
                 ))}

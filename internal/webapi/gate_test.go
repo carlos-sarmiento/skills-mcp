@@ -6,12 +6,26 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/carlos-sarmiento/skills-mcp/internal/admin"
+	"github.com/carlos-sarmiento/skills-mcp/internal/store"
 )
+
+// testStore opens an empty store; every browser request may record the
+// caller's name in it.
+func testStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
 
 func gate() *Gate {
 	return &Gate{Host: "skills.example.com", Issuer: "https://id.example", Origin: "https://skills.example.com",
@@ -99,7 +113,7 @@ func TestAgentBrowserReadsOnly(t *testing.T) {
 	if g.Token(h) == g.Token(person) {
 		t.Fatal("agent and person with the same subject and session share a CSRF token")
 	}
-	api := &API{Admin: &admin.Service{}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	api := &API{Admin: &admin.Service{Store: testStore(t)}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := api.Handler()
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, agentReq("GET", "/api/session", nil))
@@ -137,7 +151,7 @@ func TestAgentBrowserReadsOnly(t *testing.T) {
 
 func TestWritesNeedCSRFAndOrigin(t *testing.T) {
 	g := gate()
-	api := &API{Admin: &admin.Service{}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	api := &API{Admin: &admin.Service{Store: testStore(t)}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h := api.Handler()
 	tok := g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-1"})
 	do := func(mut func(*http.Request)) int {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/carlos-sarmiento/skills-mcp/internal/admin"
@@ -23,6 +24,25 @@ type API struct {
 	Gate  *Gate
 	UI    fs.FS // built web/dist; must contain index.html
 	Log   *slog.Logger
+
+	names sync.Map // principal -> display name last stored
+}
+
+// rememberName stores a person's gateway display name when it is new or has
+// changed, so Activity can show names. It never fails the request.
+func (a *API) rememberName(ctx context.Context, hu Human) {
+	if hu.Kind == "agent" || hu.Subject == "" || hu.Name == "" {
+		return
+	}
+	p := hu.Principal()
+	if v, ok := a.names.Load(p); ok && v.(string) == hu.Name {
+		return
+	}
+	if err := a.Admin.RememberName(ctx, p, hu.Name); err != nil {
+		a.Log.Warn("remember name", "err", err)
+		return
+	}
+	a.names.Store(p, hu.Name)
 }
 
 type apiError struct {
@@ -82,7 +102,9 @@ func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request, by string)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			fn(w, r, humanOf(r.Context()).Principal())
+			hu := humanOf(r.Context())
+			a.rememberName(r.Context(), hu)
+			fn(w, r, hu.Principal())
 		})
 	}
 	h("GET /api/session", func(w http.ResponseWriter, r *http.Request, _ string) {
@@ -257,7 +279,12 @@ func (a *API) Handler() http.Handler {
 		}
 		// next_before is set when the page is full, so there may be older
 		// records; pass it back as before= to get them.
-		out := map[string]any{"activity": v}
+		names, err := a.Admin.Names(r.Context(), v)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		out := map[string]any{"activity": v, "names": names}
 		limit := n
 		if limit <= 0 || limit > 500 {
 			limit = 100

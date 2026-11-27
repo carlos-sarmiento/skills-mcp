@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -59,6 +60,48 @@ func TestActivityPagesAndFilters(t *testing.T) {
 	}
 	if code, _ := get("/api/activity?before=abc"); code != 400 {
 		t.Fatalf("bad before = %d", code)
+	}
+}
+
+func TestActivityNames(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ctx := context.Background()
+	st.Audit(ctx, "human:carlos-sub", "sync", map[string]string{"source": "kit"})
+	st.Audit(ctx, "human:other-sub", "sync", map[string]string{"source": "kit"})
+	st.Audit(ctx, "agent:felix", "assign", map[string]string{"agent": "oli"})
+	api := &API{Admin: &admin.Service{Store: st}, Gate: gate(), UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	srv := api.Handler()
+	names := func(mut func(*http.Request)) map[string]string {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req("GET", "/api/activity", mut))
+		var p struct {
+			Names map[string]string `json:"names"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || w.Code != 200 {
+			t.Fatalf("activity = %d %s", w.Code, w.Body)
+		}
+		return p.Names
+	}
+	// Any request by a person records the name the gateway gave them.
+	if got := names(nil); got["human:carlos-sub"] != "Carlos G" || len(got) != 1 {
+		t.Fatalf("names = %v", got)
+	}
+	// Another person's later visit adds their name; a rename is picked up.
+	names(func(r *http.Request) {
+		r.Header.Set("Remote-User", "other-sub")
+		r.Header.Set("Remote-Name", "Ana")
+	})
+	got := names(func(r *http.Request) { r.Header.Set("Remote-Name", "Carlos") })
+	if got["human:other-sub"] != "Ana" || got["human:carlos-sub"] != "Carlos" || len(got) != 2 {
+		t.Fatalf("names after visits = %v", got)
+	}
+	// A request without a name keeps the stored one.
+	if got := names(func(r *http.Request) { r.Header.Del("Remote-Name") }); got["human:carlos-sub"] != "Carlos" {
+		t.Fatalf("names without header = %v", got)
 	}
 }
 

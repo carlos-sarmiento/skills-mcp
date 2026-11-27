@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS audit (
   action TEXT NOT NULL,
   detail TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS principal_names (
+  principal TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  seen_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS herald_outbox (
   event_id TEXT PRIMARY KEY,
   body TEXT NOT NULL,
@@ -670,6 +675,40 @@ func (s *Store) Audit(ctx context.Context, principal, action string, detail any)
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO audit(at,principal,action,detail) VALUES(?,?,?,?)`, now(), principal, action, string(b))
 	return err
+}
+
+// RememberName records the display name the gateway gave a principal, so
+// the activity log can show names instead of subject IDs.
+func (s *Store) RememberName(ctx context.Context, principal, name string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO principal_names(principal,name,seen_at) VALUES(?,?,?)
+ON CONFLICT(principal) DO UPDATE SET name=excluded.name, seen_at=excluded.seen_at`, principal, name, now())
+	return err
+}
+
+// Names returns the last known display name of each given principal that
+// has one.
+func (s *Store) Names(ctx context.Context, principals []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(principals) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(principals))
+	for i, p := range principals {
+		args[i] = p
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT principal, name FROM principal_names WHERE principal IN (?`+strings.Repeat(",?", len(principals)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p, n string
+		if err := rows.Scan(&p, &n); err != nil {
+			return nil, err
+		}
+		out[p] = n
+	}
+	return out, rows.Err()
 }
 
 // AuditEntry is one audit record.

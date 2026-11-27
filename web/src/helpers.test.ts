@@ -27,6 +27,10 @@ describe('format', () => {
     expect(principalLabel('human:abc-123', 'abc-123')).toBe('You');
     expect(principalLabel('human:abc-123', 'other')).toBe('abc-123');
     expect(principalLabel('abc-123', 'abc-123')).toBe('You');
+    // Other people show by their last known name, else their subject.
+    expect(principalLabel('human:other', 'abc-123', { 'human:other': 'Ana' })).toBe('Ana');
+    expect(principalLabel('human:abc-123', 'abc-123', { 'human:abc-123': 'Carlos' })).toBe('You');
+    expect(principalLabel('human:nobody', 'abc-123', {})).toBe('nobody');
     expect(shortSha('')).toBe('—');
   });
 });

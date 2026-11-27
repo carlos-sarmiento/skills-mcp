@@ -44,6 +44,26 @@ describe('Activity', () => {
     expect(screen.getByText('5 changes, all shown.')).toBeInTheDocument();
   });
 
+  it('shows other people by name, keeping names from earlier pages', async () => {
+    mockFetch({});
+    const fetchFn = globalThis.fetch as unknown as { mockImplementation: (f: (u: string) => Promise<Response>) => void };
+    const by = (id: number, principal: string): Entry => ({ ...rec(id), principal });
+    fetchFn.mockImplementation(async (u: string) => {
+      const before = new URL(String(u), 'http://x').searchParams.get('before');
+      const body = before === '2'
+        ? { activity: [by(1, 'human:ana-sub')], names: {} }
+        : { activity: [by(3, 'human:ana-sub'), by(2, 'human:carlos')], next_before: 2, names: { 'human:ana-sub': 'Ana', 'human:carlos': 'Carlos' } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    renderIt();
+    const list = await screen.findByRole('list', { name: 'Changes' });
+    expect(within(list).getByText(/^Ana ·/)).toBeInTheDocument();
+    expect(within(list).getByText(/^You ·/)).toBeInTheDocument();
+    expect(within(list).queryByText(/ana-sub/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    await waitFor(() => expect(within(list).getAllByText(/^Ana ·/)).toHaveLength(2));
+  });
+
   it('searches and filters on the server through PowerSearch', async () => {
     const urls: string[] = [];
     mockFetch({});
