@@ -25,6 +25,9 @@ type fakeScanner struct {
 	bad   map[string]bool // skill names to flag
 	fail  bool
 	calls map[string]int // review requests per skill
+	// called, when set, receives a value (without blocking) on every review
+	// request, so a test can act once a scan is under way.
+	called chan struct{}
 }
 
 func (f *fakeScanner) Skill(_ context.Context, name, text string) (scan.Result, error) {
@@ -34,6 +37,12 @@ func (f *fakeScanner) Skill(_ context.Context, name, text string) (scan.Result, 
 		f.calls = map[string]int{}
 	}
 	f.calls[name]++
+	if f.called != nil {
+		select {
+		case f.called <- struct{}{}:
+		default:
+		}
+	}
 	if f.fail {
 		return scan.Result{}, errors.New("model down")
 	}
@@ -446,8 +455,11 @@ func TestScanFailureIsNotClean(t *testing.T) {
 	commit(t, repo)
 	r.addRaw(t, "ext", KindGitHub, repo)
 	// Cancel during the retry backoff so the test is fast; the commit
-	// stays pending, never clean.
-	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
+	// stays pending, never clean. Waiting for the first review request,
+	// not a fixed sleep, means the head commit is recorded first even on a
+	// slow -race runner.
+	r.scanner.called = make(chan struct{}, 1)
+	go func() { <-r.scanner.called; cancel() }()
 	r.e.Sync(ctx, "ext")
 	ctx2 := context.Background()
 	v, _ := r.e.Source(ctx2, "ext")

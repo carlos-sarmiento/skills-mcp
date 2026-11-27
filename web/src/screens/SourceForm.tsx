@@ -14,6 +14,46 @@ const KINDS: { value: SourceKind; label: string }[] = [
 ];
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
+// Same rules as idRe, branchRe and validate in internal/engine/engine.go.
+const BRANCH_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
+
+// idProblem says exactly what is wrong with a source ID, or null.
+export function idProblem(raw: string): string | null {
+  const id = raw.trim();
+  if (id === '') return null;
+  if (id.length > 48) return `Use at most 48 characters (this has ${id.length}).`;
+  if (/[^a-z0-9-]/.test(id)) return /[A-Z]/.test(id) ? 'Use lowercase letters only.' : 'Use only lowercase letters, digits and dashes.';
+  if (id.startsWith('-')) return 'Start with a letter or digit, not a dash.';
+  return null;
+}
+
+export function branchProblem(raw: string): string | null {
+  const b = raw.trim();
+  if (b === '') return null;
+  if (b.length > 200) return 'Use at most 200 characters.';
+  if (!BRANCH_PATTERN.test(b)) return 'Use letters, digits, dots, dashes, underscores and slashes.';
+  if (b.startsWith('-')) return 'Start with something other than a dash.';
+  if (b.includes('..')) return 'Do not use two dots in a row.';
+  return null;
+}
+
+export function subdirProblem(raw: string): string | null {
+  const s = raw.trim();
+  if (s.startsWith('-') || s.includes('..')) return 'Use a folder inside the repository: no "..", and no leading dash.';
+  return null;
+}
+
+// canSave mirrors what the server checks first, on trimmed values, so Enter
+// and the button share one guard.
+export function canSave(form: { id: string; url: string; branch: string; subdir?: string }): boolean {
+  return (
+    form.id.trim() !== '' &&
+    idProblem(form.id) === null &&
+    form.url.trim() !== '' &&
+    branchProblem(form.branch) === null &&
+    subdirProblem(form.subdir ?? '') === null
+  );
+}
 
 // buildInput turns the form into the API body. Editing never sends kind; an
 // empty token keeps the stored one unless removeToken is set.
@@ -63,9 +103,13 @@ export function SourceForm({
     setError(null);
   }, [isOpen, source]);
 
-  const idInvalid = id !== '' && !ID_PATTERN.test(id);
+  const idError = editing ? null : idProblem(id);
+  const branchError = branchProblem(branch);
+  const subdirError = subdirProblem(subdir);
+  const ready = canSave({ id, url, branch, subdir });
 
   const save = async () => {
+    if (!ready || saving) return;
     setSaving(true);
     setError(null);
     try {
@@ -82,6 +126,12 @@ export function SourceForm({
   return (
     <Dialog isOpen={isOpen} onOpenChange={(open) => !open && onClose()} purpose="form" width={560}>
       <DialogHeader title={editing ? `Edit ${source.id}` : 'Add a source'} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
       <VStack gap={4}>
         <ErrorBanner error={error} />
         <TextInput
@@ -89,8 +139,8 @@ export function SourceForm({
           value={id}
           onChange={setId}
           isReadOnly={editing}
-          description="Lowercase letters, digits and dashes. Skill keys start with it."
-          status={idInvalid ? { type: 'error', message: 'Use lowercase letters, digits and dashes.' } : undefined}
+          description="1 to 48 lowercase letters, digits and dashes, starting with a letter or digit. Skill keys start with it."
+          status={idError ? { type: 'error', message: idError } : undefined}
           isRequired
         />
         {!editing && (
@@ -109,8 +159,21 @@ export function SourceForm({
           isRequired
         />
         <HStack gap={3} wrap="wrap">
-          <TextInput label="Branch" value={branch} onChange={setBranch} />
-          <TextInput label="Folder" value={subdir} onChange={setSubdir} isOptional description="Only look for skills here." />
+          <TextInput
+            label="Branch"
+            value={branch}
+            onChange={setBranch}
+            placeholder="main"
+            status={branchError ? { type: 'error', message: branchError } : undefined}
+          />
+          <TextInput
+            label="Folder"
+            value={subdir}
+            onChange={setSubdir}
+            isOptional
+            description="Only look for skills here."
+            status={subdirError ? { type: 'error', message: subdirError } : undefined}
+          />
         </HStack>
         <TextInput
           type="password"
@@ -130,15 +193,10 @@ export function SourceForm({
         )}
         <HStack gap={2} hAlign="end">
           <Button variant="secondary" label="Cancel" onClick={onClose} />
-          <Button
-            variant="primary"
-            label={editing ? 'Save' : 'Add source'}
-            isLoading={saving}
-            isDisabled={!id || idInvalid || !url}
-            onClick={() => void save()}
-          />
+          <Button variant="primary" type="submit" label={editing ? 'Save' : 'Add source'} isLoading={saving} isDisabled={!ready} />
         </HStack>
       </VStack>
+      </form>
     </Dialog>
   );
 }
