@@ -56,6 +56,10 @@ export function eventSummary(a: Pick<Activity, 'action' | 'detail'>): string {
       return `Added agent ${str(d.agent)}`;
     case 'remove_agent':
       return `Removed agent ${str(d.agent)}`;
+    case 'read skill':
+      return d.path ? `Read ${str(d.path)} of ${str(d.skill)}` : `Read ${str(d.skill)}`;
+    case 'import_kit_packages':
+      return typeof d.agents === 'number' ? `Imported kit packages for ${plural(d.agents, 'agent')}` : 'Imported kit packages';
     default: {
       const words = a.action.replace(/_/g, ' ');
       return words.charAt(0).toUpperCase() + words.slice(1);

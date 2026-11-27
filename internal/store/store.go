@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -678,9 +679,45 @@ type AuditEntry struct {
 	Principal, Action, Detail string
 }
 
+// AuditQuery selects audit records, newest first. Before, when set, returns
+// only records older than that ID (keyset paging). Action and Principal match
+// exactly; Text matches anywhere in the action, principal or detail.
+type AuditQuery struct {
+	Limit     int
+	Before    int64
+	Action    string
+	Principal string
+	Text      string
+}
+
 // RecentAudit returns the newest limit records.
 func (s *Store) RecentAudit(ctx context.Context, limit int) ([]AuditEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,at,principal,action,detail FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	return s.QueryAudit(ctx, AuditQuery{Limit: limit})
+}
+
+// QueryAudit returns the records q selects, newest first.
+func (s *Store) QueryAudit(ctx context.Context, q AuditQuery) ([]AuditEntry, error) {
+	where := []string{"1=1"}
+	var args []any
+	if q.Before > 0 {
+		where = append(where, "id < ?")
+		args = append(args, q.Before)
+	}
+	if q.Action != "" {
+		where = append(where, "action = ?")
+		args = append(args, q.Action)
+	}
+	if q.Principal != "" {
+		where = append(where, "principal = ?")
+		args = append(args, q.Principal)
+	}
+	if q.Text != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q.Text) + "%"
+		where = append(where, `(action LIKE ? ESCAPE '\' OR principal LIKE ? ESCAPE '\' OR detail LIKE ? ESCAPE '\')`)
+		args = append(args, like, like, like)
+	}
+	args = append(args, q.Limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,at,principal,action,detail FROM audit WHERE `+strings.Join(where, " AND ")+` ORDER BY id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

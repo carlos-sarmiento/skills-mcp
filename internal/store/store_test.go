@@ -194,3 +194,40 @@ func TestAssignmentsAgentsOutbox(t *testing.T) {
 		t.Fatalf("audit = %+v", a)
 	}
 }
+
+func TestQueryAuditPagesAndFilters(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		s.Audit(ctx, "agent:felix", "assign", map[string]any{"agent": "oli", "n": i})
+	}
+	s.Audit(ctx, "human:carlos", "sync", map[string]string{"source": "kit_50%"})
+	s.Audit(ctx, "human:carlos", "sync", map[string]string{"source": "kitX50y"})
+
+	page1, err := s.QueryAudit(ctx, AuditQuery{Limit: 3})
+	if err != nil || len(page1) != 3 || page1[0].ID <= page1[2].ID {
+		t.Fatalf("page1 = %+v, %v", page1, err)
+	}
+	page2, _ := s.QueryAudit(ctx, AuditQuery{Limit: 3, Before: page1[2].ID})
+	if len(page2) != 3 || page2[0].ID >= page1[2].ID {
+		t.Fatalf("page2 = %+v", page2)
+	}
+	rest, _ := s.QueryAudit(ctx, AuditQuery{Limit: 3, Before: page2[2].ID})
+	if len(rest) != 1 {
+		t.Fatalf("last page = %d records", len(rest))
+	}
+
+	if a, _ := s.QueryAudit(ctx, AuditQuery{Limit: 50, Action: "sync"}); len(a) != 2 {
+		t.Fatalf("action filter = %d", len(a))
+	}
+	if a, _ := s.QueryAudit(ctx, AuditQuery{Limit: 50, Principal: "agent:felix", Action: "assign"}); len(a) != 5 {
+		t.Fatalf("principal filter = %d", len(a))
+	}
+	// % and _ in the search text are literal, not wildcards.
+	if a, _ := s.QueryAudit(ctx, AuditQuery{Limit: 50, Text: "kit_50%"}); len(a) != 1 {
+		t.Fatalf("literal text = %d, want 1", len(a))
+	}
+	if a, _ := s.QueryAudit(ctx, AuditQuery{Limit: 50, Text: "oli"}); len(a) != 5 {
+		t.Fatalf("text in detail = %d", len(a))
+	}
+}

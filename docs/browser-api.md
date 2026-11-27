@@ -45,7 +45,7 @@ Times are RFC 3339 strings; the zero time `0001-01-01T00:00:00Z` means never.
 | DELETE | `/api/agents/{id}`                        |                                              | 204                            |
 | POST   | `/api/agents/{id}/assign`                 | `{skills: string[]}`                         | 204                            |
 | POST   | `/api/agents/{id}/unassign`               | `{skills: string[]}`                         | 204                            |
-| GET    | `/api/activity?limit=100`                 |                                              | `{activity: Activity[]}`       |
+| GET    | `/api/activity?limit=100`                 |                                              | `{activity: Activity[], next_before?}` |
 
 Refresh, refresh-all and rescan wait for the git sync and, for GitHub, the
 model scan. They can take minutes.
@@ -92,6 +92,11 @@ type Agent = { id: string; added_by?: string; first_seen_at: string; last_seen_a
 type File = { skill: string; path: string; text?: string; binary: boolean; size: number; truncated: boolean }
 type Activity = { id: number; at: string; principal: string; action: string; detail: string /* JSON text */ }
 ```
+
+`GET /api/activity` returns records newest first and takes optional filters:
+`action` and `principal` match exactly, `q` matches text anywhere in the
+action, principal or detail. When a page is full the response has
+`next_before`; pass it back as `before=<id>` for older records.
 
 A skill is served to an agent only when it is assigned and its source has a
 `serving_sha`. Agent IDs may carry an Ilekun profile, `<agent>@<profile>`. `Agent.served` is what the agent has right now.

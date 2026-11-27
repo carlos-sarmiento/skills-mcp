@@ -172,7 +172,25 @@ export const api = {
     request<void>('POST', `/api/agents/${enc(agent)}/unassign`, { skills }),
   activity: (limit = 100) =>
     request<{ activity: Activity[] }>('GET', `/api/activity?limit=${limit}`).then((r) => r.activity),
+  // activityPage reads one page, newest first. Pass the previous page's
+  // nextBefore as before for older records; nextBefore is absent at the end.
+  activityPage: (q: ActivityPageQuery) => {
+    const p = new URLSearchParams({ limit: String(q.limit ?? 100) });
+    if (q.before) p.set('before', String(q.before));
+    if (q.text?.trim()) p.set('q', q.text.trim());
+    if (q.action) p.set('action', q.action);
+    if (q.principal) p.set('principal', q.principal);
+    return request<{ activity: Activity[]; next_before?: number }>('GET', `/api/activity?${p}`).then((r) => ({
+      activity: r.activity,
+      nextBefore: r.next_before,
+    }));
+  },
 };
+
+// ActivityPageQuery is every GET /api/activity parameter. The Activity
+// screen's filters are typed against it, so a filter field the request does
+// not send is a type error rather than a silent no-op.
+export type ActivityPageQuery = { limit?: number; before?: number; text?: string; action?: string; principal?: string };
 
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;

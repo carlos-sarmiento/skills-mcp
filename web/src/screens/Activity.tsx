@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Button } from '@astryxdesign/core/Button';
+import { PowerSearch, type PowerSearchFilter } from '@astryxdesign/core/PowerSearch';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { api, errorMessage, type Activity as Entry } from '../api';
 import { absoluteTime, principalLabel, relativeTime } from '../format';
 import { eventSummary } from '../activityFormat';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { activityQuery, activitySearch, type ActivityQuery } from '../activitySearch';
 
-const LIMIT = 200;
+export const PAGE = 100;
 
 // detailText renders the JSON detail as "key: value" pairs.
 export function detailText(detail: string): string {
@@ -25,13 +27,51 @@ export function detailText(detail: string): string {
 
 export function Activity({ selfSubject }: { selfSubject: string }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [nextBefore, setNextBefore] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<readonly PowerSearchFilter[]>([]);
+  const { query, ignored } = activityQuery(filters);
+  const queryKey = JSON.stringify(query);
+  const searching = Object.keys(query).length > 0;
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  // Only the newest search may land: typing fast must not show an older
+  // query's results, and "Show older" must not append to a different search.
+  const seq = useRef(0);
 
-  const load = () => {
+  const load = useCallback((q: ActivityQuery) => {
+    const mine = ++seq.current;
     setError(null);
-    api.activity(LIMIT).then(setEntries).catch((e) => setError(errorMessage(e)));
+    api
+      .activityPage({ limit: PAGE, ...q })
+      .then((p) => {
+        if (mine !== seq.current) return;
+        setEntries(p.activity);
+        setNextBefore(p.nextBefore);
+      })
+      .catch((e) => {
+        if (mine === seq.current) setError(errorMessage(e));
+      });
+  }, []);
+
+  useEffect(() => {
+    load(JSON.parse(queryKey) as ActivityQuery);
+  }, [queryKey, load]);
+
+  const older = async () => {
+    if (!nextBefore) return;
+    const mine = seq.current;
+    setLoadingOlder(true);
+    try {
+      const p = await api.activityPage({ limit: PAGE, before: nextBefore, ...query });
+      if (mine !== seq.current) return;
+      setEntries((cur) => [...(cur ?? []), ...p.activity]);
+      setNextBefore(p.nextBefore);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoadingOlder(false);
+    }
   };
-  useEffect(load, []);
 
   return (
     <VStack gap={4}>
@@ -40,16 +80,28 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
           <Heading level={1}>Activity</Heading>
           <Text type="body" color="secondary">Every change made here or through the admin MCP, newest first.</Text>
         </VStack>
-        <Button variant="secondary" label="Reload" onClick={load} />
+        <Button variant="secondary" label="Reload" onClick={() => load(query)} />
       </HStack>
-      <ErrorBanner error={error} />
+      <PowerSearch
+        config={activitySearch}
+        filters={filters}
+        onChange={setFilters}
+        label="Search and filter activity"
+        placeholder="Search changes, or filter by action or who made them"
+        startIcon="search"
+        hasClear
+        status={ignored > 0 ? { type: 'warning', message: `Only the newest filter for each field is used; ${ignored} older one${ignored === 1 ? ' is' : 's are'} ignored.` } : undefined}
+      />
+      <ErrorBanner error={error} onDismiss={() => setError(null)} />
       {!entries && !error && <Spinner label="Loading activity" />}
-      {entries && entries.length === 0 && <EmptyState title="Nothing yet" description="Changes show up here." />}
+      {entries && entries.length === 0 && (
+        <EmptyState title={searching ? 'No matches' : 'Nothing yet'} description={searching ? 'No change matches these filters.' : 'Changes show up here.'} />
+      )}
       {entries && entries.length > 0 && (
         <>
-          {/* One stacked row per event at every width: the old four-column
-              table made each event a screen tall on a phone. */}
-          <ul className="activity-list">
+          {/* One stacked row per event at every width: a four-column table
+              made each event a screen tall on a phone. */}
+          <ul className="activity-list" aria-label="Changes">
             {entries.map((e) => (
               <li key={e.id}>
                 <div className="activity-head">
@@ -62,9 +114,12 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
               </li>
             ))}
           </ul>
-          {entries.length >= LIMIT && (
-            <Text type="supporting" color="secondary">Showing the latest {LIMIT} changes.</Text>
-          )}
+          <HStack gap={3} vAlign="center" wrap="wrap">
+            <Text type="supporting" color="secondary">
+              {nextBefore ? `Showing the latest ${entries.length} changes.` : `${entries.length} change${entries.length === 1 ? '' : 's'}${searching ? ' match' : ''}, all shown.`}
+            </Text>
+            {nextBefore && <Button variant="secondary" label="Show older" isLoading={loadingOlder} onClick={() => void older()} />}
+          </HStack>
         </>
       )}
     </VStack>

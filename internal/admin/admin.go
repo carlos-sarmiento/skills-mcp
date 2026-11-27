@@ -6,7 +6,9 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -273,10 +275,28 @@ type Activity struct {
 
 // Activity returns recent audit records.
 func (s *Service) Activity(ctx context.Context, limit int) ([]Activity, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
+	return s.QueryActivity(ctx, ActivityQuery{Limit: limit})
+}
+
+// ActivityQuery filters and pages audit records; see store.AuditQuery.
+type ActivityQuery struct {
+	Limit     int
+	Before    int64
+	Action    string
+	Principal string
+	Text      string
+}
+
+// QueryActivity returns one page of audit records, newest first. Limit is
+// 1-500 (default 100); pass the last record's ID as Before for the next page.
+func (s *Service) QueryActivity(ctx context.Context, q ActivityQuery) ([]Activity, error) {
+	if q.Limit <= 0 || q.Limit > 500 {
+		q.Limit = 100
 	}
-	es, err := s.Store.RecentAudit(ctx, limit)
+	if q.Before < 0 || len(q.Text) > 200 || len(q.Action) > 64 || len(q.Principal) > 200 {
+		return nil, fmt.Errorf("%w: activity filter out of range", engine.ErrInvalid)
+	}
+	es, err := s.Store.QueryAudit(ctx, store.AuditQuery{Limit: q.Limit, Before: q.Before, Action: q.Action, Principal: q.Principal, Text: strings.TrimSpace(q.Text)})
 	if err != nil {
 		return nil, err
 	}

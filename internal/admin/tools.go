@@ -42,7 +42,11 @@ type kitIn struct {
 }
 
 type activityIn struct {
-	Limit int `json:"limit,omitempty" jsonschema:"number of records, 1-500, default 100"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"number of records, 1-500, default 100"`
+	Before    int64  `json:"before,omitempty" jsonschema:"only records older than this record ID, for the next page"`
+	Action    string `json:"action,omitempty" jsonschema:"only this action, for example assign or sync"`
+	Principal string `json:"principal,omitempty" jsonschema:"only records by this principal, for example agent:felix"`
+	Text      string `json:"text,omitempty" jsonschema:"only records whose action, principal or detail contain this text"`
 }
 
 type okOut struct {
@@ -163,9 +167,9 @@ func NewServer(s *Service, principal func(context.Context) string, version strin
 			res, err := s.ImportKitPackages(ctx, principal(ctx), in.ID, in.DryRun)
 			return nil, res, wrap(err)
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "recent_activity", Description: "Recent audit log: syncs, scans, approvals and every admin change with who made it.", Annotations: ro},
+	mcp.AddTool(srv, &mcp.Tool{Name: "recent_activity", Description: "Recent audit log: syncs, scans, approvals and every admin change with who made it, newest first. Filter by action, principal or text; page with before = the last record's ID.", Annotations: ro},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in activityIn) (*mcp.CallToolResult, activityOut, error) {
-			a, err := s.Activity(ctx, in.Limit)
+			a, err := s.QueryActivity(ctx, ActivityQuery{Limit: in.Limit, Before: in.Before, Action: in.Action, Principal: in.Principal, Text: in.Text})
 			return nil, activityOut{Activity: a}, wrap(err)
 		})
 	return srv

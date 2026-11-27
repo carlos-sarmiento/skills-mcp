@@ -239,13 +239,33 @@ func (a *API) Handler() http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	h("GET /api/activity", func(w http.ResponseWriter, r *http.Request, _ string) {
-		n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		v, err := a.Admin.Activity(r.Context(), n)
+		qs := r.URL.Query()
+		n, _ := strconv.Atoi(qs.Get("limit"))
+		var before int64
+		if b := qs.Get("before"); b != "" {
+			var err error
+			if before, err = strconv.ParseInt(b, 10, 64); err != nil || before <= 0 {
+				writeError(w, http.StatusBadRequest, "invalid", "before must be a record ID.")
+				return
+			}
+		}
+		q := admin.ActivityQuery{Limit: n, Before: before, Action: qs.Get("action"), Principal: qs.Get("principal"), Text: qs.Get("q")}
+		v, err := a.Admin.QueryActivity(r.Context(), q)
 		if err != nil {
 			a.fail(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"activity": v})
+		// next_before is set when the page is full, so there may be older
+		// records; pass it back as before= to get them.
+		out := map[string]any{"activity": v}
+		limit := n
+		if limit <= 0 || limit > 500 {
+			limit = 100
+		}
+		if len(v) == limit {
+			out["next_before"] = v[len(v)-1].ID
+		}
+		writeJSON(w, out)
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Unknown API route.")
