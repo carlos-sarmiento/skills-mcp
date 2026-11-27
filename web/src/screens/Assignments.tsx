@@ -5,7 +5,8 @@ import { Table, pixel, type TableColumn } from '@astryxdesign/core/Table';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Token } from '@astryxdesign/core/Token';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { PowerSearch, type PowerSearchFilter } from '@astryxdesign/core/PowerSearch';
+import { matchSkill, skillSearch } from '../skillSearch';
 import { Link } from '@astryxdesign/core/Link';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
@@ -34,7 +35,7 @@ export function notServedNote(s: Pick<MatrixSkill, 'source' | 'status'>): string
     case 'flagged':
       return `Not served: ${s.source} is flagged. A ticked box takes effect once its commit is approved.`;
     case 'scan_failed':
-      return `Not served: the scan of ${s.source} failed. A ticked box takes effect once a scan passes or the commit is approved.`;
+      return `Not served: the scan of ${s.source} failed. A ticked box takes effect once a rescan passes.`;
     case 'scan_pending':
       return `Not served yet: ${s.source} is being scanned. A ticked box takes effect when the scan passes.`;
     case 'never_synced':
@@ -49,23 +50,10 @@ export function sortSkills(skills: MatrixSkill[]): MatrixSkill[] {
   return [...skills].sort((a, b) => Number(b.serving) - Number(a.serving) || a.key.localeCompare(b.key));
 }
 
-export function filterSkills(skills: MatrixSkill[], query: string): MatrixSkill[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return sortSkills(skills);
-  return sortSkills(skills).filter(
-    (s) =>
-      s.name.toLowerCase().includes(q) ||
-      s.source.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q) ||
-      s.category.toLowerCase().includes(q) ||
-      (s.tags ?? []).some((t) => t.toLowerCase().includes(q)),
-  );
-}
-
 export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => void }) {
   const [matrix, setMatrix] = useState<Matrix | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<readonly PowerSearchFilter[]>([]);
   const [pending, setPending] = useState<Set<string>>(new Set());
 
   // Only the newest matrix read may land: a slow read started before a later
@@ -111,7 +99,11 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
   };
 
   const narrow = useNarrow();
-  const rows = useMemo(() => (matrix ? (filterSkills(matrix.skills, query) as Row[]) : []), [matrix, query]);
+  const config = useMemo(() => (matrix ? skillSearch(matrix) : null), [matrix]);
+  const rows = useMemo(
+    () => (matrix ? (sortSkills(matrix.skills).filter((x) => matchSkill(x, matrix, filters)) as Row[]) : []),
+    [matrix, filters],
+  );
 
   const columns = useMemo<TableColumn<Row>[]>(() => {
     if (!matrix) return [];
@@ -219,14 +211,25 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
       {!matrix && !error && <Spinner label="Loading assignments" />}
       {matrix && (
         <>
-          <TextInput label="Find a skill" value={query} onChange={setQuery} hasClear placeholder="Name, source, category, tag or description" />
+          {config && (
+            <PowerSearch
+              config={config}
+              filters={filters}
+              onChange={setFilters}
+              label="Find skills"
+              placeholder="Search skills, or filter by source, category, tag, status or agent"
+              startIcon="search"
+              hasClear
+              resultCount={filters.length > 0 ? `${rows.length} of ${matrix!.skills.length} skills` : undefined}
+            />
+          )}
           {matrix.agents.length === 0 ? (
             <EmptyState
               title="No agents yet"
               description="Add an agent on the Agents page, or import the kit's packages through the admin MCP."
             />
           ) : rows.length === 0 ? (
-            <EmptyState title="No skills" description={query ? 'No skill matches that search.' : 'Add a source to find skills.'} />
+            <EmptyState title="No skills" description={filters.length > 0 ? 'No skill matches these filters.' : 'Add a source to find skills.'} />
           ) : (
             narrow ? (
               <ul className="card-list" aria-label="Skills">

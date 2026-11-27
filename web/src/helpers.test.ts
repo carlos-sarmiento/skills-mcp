@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { principalLabel, relativeTime, shortSha, isNever, orderAgents, pillColor, prettyLabel, splitAgent } from './format';
 import { attention } from './screens/Dashboard';
 import type { Agent, Source } from './api';
-import { toggled, filterSkills, sortSkills } from './screens/Assignments';
+import { toggled, sortSkills } from './screens/Assignments';
+import { matchSkill } from './skillSearch';
+import type { PowerSearchFilter } from '@astryxdesign/core/PowerSearch';
 import { buildInput } from './screens/SourceForm';
 import { detailText } from './screens/Activity';
 import { stripFrontMatter } from './components/SkillReader';
@@ -42,9 +44,11 @@ describe('assignments helpers', () => {
       key: `${source}/${name}`, name, source, description, category: '', tags: [], serving: true, status: 'serving',
     });
     const all = [s('astryx', 'kit', 'React UI'), s('wiki', 'ext', 'Knowledge')];
-    expect(filterSkills(all, 'react').map((x) => x.name)).toEqual(['astryx']);
-    expect(filterSkills(all, 'EXT').map((x) => x.name)).toEqual(['wiki']);
-    expect(filterSkills(all, ' ')).toHaveLength(2);
+    const mx: Matrix = { agents: [], skills: all, cells: {} };
+    const find = (q: string) => all.filter((x) => matchSkill(x, mx, [text(q)])).map((x) => x.name);
+    expect(find('react')).toEqual(['astryx']);
+    expect(find('EXT')).toEqual(['wiki']);
+    expect(find(' ')).toHaveLength(2);
   });
   it('lists servable skills first', () => {
     const mk = (key: string, serving: boolean): MatrixSkill => ({ key, name: key, source: 's', description: '', category: '', tags: [], serving, status: serving ? 'serving' : 'flagged' });
@@ -93,10 +97,36 @@ describe('profiles and pills', () => {
   it('filters by category and tag', () => {
     const sk = (name: string, category: string, tags: string[]): MatrixSkill => ({ key: 'k/' + name, name, source: 'k', description: '', category, tags, serving: true, status: 'serving' });
     const all = [sk('a', 'research', []), sk('b', '', ['office'])];
-    expect(filterSkills(all, 'resea').map((x) => x.name)).toEqual(['a']);
-    expect(filterSkills(all, 'office').map((x) => x.name)).toEqual(['b']);
+    const mx: Matrix = { agents: [], skills: all, cells: {} };
+    const find = (fs: PowerSearchFilter[]) => all.filter((x) => matchSkill(x, mx, fs)).map((x) => x.name);
+    expect(find([text('resea')])).toEqual(['a']);
+    expect(find([text('office')])).toEqual(['b']);
+    expect(find([set('category', 'is', 'research')])).toEqual(['a']);
+    expect(find([set('tag', 'is', 'OFFICE')])).toEqual(['b']);
+    expect(find([set('category', 'not', 'research')])).toEqual(['b']);
+  });
+  it('combines filters, including who has the skill and source status', () => {
+    const sk = (name: string, source: string, serving: boolean): MatrixSkill => ({ key: source + '/' + name, name, source, description: '', category: '', tags: [], serving, status: serving ? 'serving' : 'flagged' });
+    const all = [sk('a', 'kit', true), sk('b', 'kit', true), sk('c', 'ext', false)];
+    const mx: Matrix = { agents: ['felix', 'oli'], skills: all, cells: { felix: ['kit/a', 'ext/c'], oli: ['kit/b'] } };
+    const find = (fs: PowerSearchFilter[]) => all.filter((x) => matchSkill(x, mx, fs)).map((x) => x.name);
+    // Tokens AND together: kit skills that felix does not have.
+    expect(find([set('source', 'is', 'kit'), set('agent', 'not', 'felix')])).toEqual(['b']);
+    expect(find([set('agent', 'in', 'felix', 'oli')])).toEqual(['a', 'b', 'c']);
+    expect(find([set('agent', 'out', 'felix', 'oli')])).toEqual([]);
+    expect(find([set('status', 'is', 'flagged')])).toEqual(['c']);
+    expect(find([set('status', 'out', 'flagged'), text('a')])).toEqual(['a']);
   });
 });
+
+function text(v: string): PowerSearchFilter {
+  return { field: 'q', operator: 'contains', value: { type: 'string', value: v } };
+}
+function set(field: string, operator: 'is' | 'not' | 'in' | 'out', ...vs: string[]): PowerSearchFilter {
+  return operator === 'is' || operator === 'not'
+    ? { field, operator, value: { type: 'enum', value: vs[0] } }
+    : { field, operator, value: { type: 'enum_list', value: vs } };
+}
 
 describe('status page', () => {
   const now = new Date('2026-11-19T18:00:00Z');

@@ -6,6 +6,9 @@ import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { Assignments, notServedNote } from './Assignments';
 import { loadSession } from '../api';
 import { mockFetch } from '../test/fetch';
+import { installPowerSearchDom } from '../test/powersearch-dom';
+
+installPowerSearchDom();
 import type { Matrix } from '../api';
 
 const matrix: Matrix = {
@@ -69,9 +72,23 @@ describe('Assignments', () => {
     });
     renderIt();
     await screen.findByRole('checkbox', { name: 'Give odd to oli once ext is served' });
-    await userEvent.type(screen.getByRole('textbox', { name: /Find a skill/ }), 'react');
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox', { name: 'Find skills' }), 'react');
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Give odd to oli once ext is served' })).not.toBeInTheDocument());
     expect(screen.getByRole('checkbox', { name: 'Give astryx to oli' })).toBeInTheDocument();
+  });
+
+  it('filters by source status from the PowerSearch bar', async () => {
+    mockFetch({ 'GET /api/matrix': () => ({ json: matrix }) });
+    renderIt();
+    await screen.findByRole('checkbox', { name: 'Give astryx to oli' });
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox', { name: 'Find skills' }), 'source status flagged');
+    await user.click(await screen.findByRole('option', { name: /^Source status is Flagged/, hidden: true }));
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Give astryx to oli' })).not.toBeInTheDocument());
+    expect(screen.getByRole('checkbox', { name: 'Give odd to oli once ext is served' })).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 skills')).toBeInTheDocument();
   });
 
   it('shows a card with labelled boxes per skill on a phone', async () => {
@@ -105,7 +122,9 @@ describe('Assignments', () => {
 
   it('explains a skill that is not served by its source status', () => {
     expect(notServedNote({ source: 'gh', status: 'flagged' })).toMatch(/flagged.*approved/);
-    expect(notServedNote({ source: 'gh', status: 'scan_failed' })).toMatch(/scan of gh failed/);
+    expect(notServedNote({ source: 'gh', status: 'scan_failed' })).toMatch(/scan of gh failed.*rescan passes/);
+    // Only a flagged commit can be approved (engine.ApproveCommit).
+    expect(notServedNote({ source: 'gh', status: 'scan_failed' })).not.toMatch(/approv/);
     // A source that is still syncing or scanning is not "blocked" and needs no approval.
     expect(notServedNote({ source: 'gh', status: 'scan_pending' })).not.toMatch(/approv|blocked/);
     expect(notServedNote({ source: 'new', status: 'never_synced' })).not.toMatch(/approv|blocked/);
