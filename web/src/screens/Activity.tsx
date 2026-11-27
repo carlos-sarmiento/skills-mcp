@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { Table, pixel, type TableColumn } from '@astryxdesign/core/Table';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { api, errorMessage, type Activity as Entry } from '../api';
-import { absoluteTime, principalLabel } from '../format';
+import { absoluteTime, principalLabel, relativeTime } from '../format';
+import { eventSummary } from '../activityFormat';
 import { ErrorBanner } from '../components/ErrorBanner';
 
-type Row = Entry & Record<string, unknown>;
+const LIMIT = 200;
 
 // detailText renders the JSON detail as "key: value" pairs.
 export function detailText(detail: string): string {
@@ -29,19 +29,9 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
 
   const load = () => {
     setError(null);
-    api.activity(200).then(setEntries).catch((e) => setError(errorMessage(e)));
+    api.activity(LIMIT).then(setEntries).catch((e) => setError(errorMessage(e)));
   };
   useEffect(load, []);
-
-  const columns = useMemo<TableColumn<Row>[]>(
-    () => [
-      { key: 'at', header: 'When', width: pixel(150), renderCell: (e) => absoluteTime(e.at) },
-      { key: 'principal', header: 'Who', width: pixel(140), renderCell: (e) => principalLabel(e.principal, selfSubject) },
-      { key: 'action', header: 'What', width: pixel(170), renderCell: (e) => <Text type="code">{e.action}</Text> },
-      { key: 'detail', header: 'Details', renderCell: (e) => <Text type="supporting">{detailText(e.detail)}</Text> },
-    ],
-    [selfSubject],
-  );
 
   return (
     <VStack gap={4}>
@@ -56,7 +46,26 @@ export function Activity({ selfSubject }: { selfSubject: string }) {
       {!entries && !error && <Spinner label="Loading activity" />}
       {entries && entries.length === 0 && <EmptyState title="Nothing yet" description="Changes show up here." />}
       {entries && entries.length > 0 && (
-        <Table data={entries as Row[]} columns={columns} idKey={(e) => e.id} density="compact" dividers="rows" verticalAlign="top" />
+        <>
+          {/* One stacked row per event at every width: the old four-column
+              table made each event a screen tall on a phone. */}
+          <ul className="activity-list">
+            {entries.map((e) => (
+              <li key={e.id}>
+                <div className="activity-head">
+                  <strong>{eventSummary(e)}</strong>
+                  <span className="activity-meta">
+                    {principalLabel(e.principal, selfSubject)} · <time dateTime={e.at} title={absoluteTime(e.at)}>{relativeTime(e.at)}</time>
+                  </span>
+                </div>
+                <div className="activity-detail"><code>{e.action}</code> {detailText(e.detail)}</div>
+              </li>
+            ))}
+          </ul>
+          {entries.length >= LIMIT && (
+            <Text type="supporting" color="secondary">Showing the latest {LIMIT} changes.</Text>
+          )}
+        </>
       )}
     </VStack>
   );

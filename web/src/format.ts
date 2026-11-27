@@ -86,11 +86,12 @@ export function formatBytes(n: number): string {
 
 // principalLabel turns an audit principal ("human:<subject>", "agent:<id>")
 // into readable text.
-// A person's subject is an opaque OIDC ID, so it is never shown as is.
+// The signed-in person sees “You”; other identities remain distinguishable.
 export function principalLabel(p: string, selfSubject?: string): string {
+  if (selfSubject && p === selfSubject) return 'You';
   if (p.startsWith('agent:')) return `Agent ${p.slice(6)}`;
   if (p.startsWith('human:')) {
-    return selfSubject && p.slice(6) === selfSubject ? 'You' : 'A person';
+    return selfSubject && p.slice(6) === selfSubject ? 'You' : p.slice(6);
   }
   return p;
 }

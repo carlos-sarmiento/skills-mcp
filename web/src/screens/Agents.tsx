@@ -11,6 +11,7 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { api, errorMessage, type Agent } from '../api';
 import { absoluteTime, orderAgents, relativeTime, splitAgent } from '../format';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { clearHashParams, useHashParams } from '../routing';
 
 type Row = Agent & Record<string, unknown>;
 
@@ -38,6 +39,21 @@ export function Agents() {
     api.agents().then(setAgents).catch((e) => setError(errorMessage(e)));
   }, []);
   useEffect(load, [load]);
+
+  // A deep link (#/agents?id=felix from a Status alert) marks that agent's
+  // row and scrolls it into view.
+  const linkedId = useHashParams().get('id');
+  const [highlight, setHighlight] = useState<string | null>(null);
+  useEffect(() => {
+    if (!linkedId || !agents) return;
+    if (agents.some((a) => a.id === linkedId)) {
+      setHighlight(linkedId);
+      requestAnimationFrame(() => document.getElementById('agent-row-' + linkedId)?.scrollIntoView?.({ block: 'center' }));
+    } else {
+      setError(`Agent ${linkedId} no longer exists.`);
+    }
+    clearHashParams();
+  }, [linkedId, agents]);
 
   const add = async () => {
     setSaving(true);
@@ -91,7 +107,8 @@ export function Agents() {
         width: pixel(240),
         renderCell: (a) => {
           const { agent, profile } = splitAgent(a.id);
-          return profile ? (
+          const linked = a.id === highlight;
+          const name = profile ? (
             <div className="profile-row">
               <Text type="body">
                 <Text type="supporting" color="secondary">{agent}@</Text>
@@ -100,6 +117,11 @@ export function Agents() {
             </div>
           ) : (
             <Text type="body" weight="semibold">{agent}</Text>
+          );
+          return (
+            <div id={'agent-row-' + a.id} className={linked ? 'linked-row' : undefined} aria-current={linked ? 'true' : undefined}>
+              {name}
+            </div>
           );
         },
       },
@@ -140,7 +162,7 @@ export function Agents() {
         ),
       },
     ],
-    [],
+    [highlight],
   );
 
   return (

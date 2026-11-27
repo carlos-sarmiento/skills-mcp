@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Card } from '@astryxdesign/core/Card';
-import { Grid } from '@astryxdesign/core/Grid';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Link } from '@astryxdesign/core/Link';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { api, errorMessage, type Activity, type Agent, type Source } from '../api';
+import { api, errorMessage, type Agent, type Source } from '../api';
 import { absoluteTime, isNever, principalLabel, relativeTime, splitAgent, statusInfo } from '../format';
-import { StatusBadge } from '../components/StatusBadge';
+import { SourceSummary } from '../components/SourceSummary';
+import { sourceHref, agentHref } from '../routing';
 import { ErrorBanner } from '../components/ErrorBanner';
-import { detailText } from './Activity';
+import { eventSummary } from '../activityFormat';
 
 export type Issue = { id: string; tone: 'error' | 'warning'; title: string; detail: string; href: string };
 
@@ -23,26 +23,28 @@ export function attention(sources: Source[], agents: Agent[], now: Date = new Da
   const out: Issue[] = [];
   for (const s of sources) {
     if (s.status === 'flagged') {
-      out.push({ id: 'src-flag-' + s.id, tone: 'error', title: s.id + ' is flagged', detail: 'The safety scan flagged its latest commit. Nothing from it is served until you review and approve it.', href: '#/sources' });
+      out.push({ id: 'src-flag-' + s.id, tone: 'error', title: s.id + ' is flagged', detail: 'The safety scan flagged its latest commit. Nothing from it is served until you review and approve it.', href: sourceHref(s.id, true) });
     } else if (s.status === 'scan_failed') {
-      out.push({ id: 'src-scanfail-' + s.id, tone: 'error', title: s.id + ': scan failed', detail: s.scan_error || 'The safety scan failed. Nothing is served until it passes.', href: '#/sources' });
+      out.push({ id: 'src-scanfail-' + s.id, tone: 'error', title: s.id + ': scan failed', detail: s.scan_error || 'The safety scan failed. Nothing is served until it passes.', href: sourceHref(s.id) });
     } else if (s.status === 'scan_pending' || s.status === 'never_synced') {
-      out.push({ id: 'src-wait-' + s.id, tone: 'warning', title: s.id + ': ' + statusInfo[s.status].label.toLowerCase(), detail: statusInfo[s.status].help, href: '#/sources' });
+      out.push({ id: 'src-wait-' + s.id, tone: 'warning', title: s.id + ': ' + statusInfo[s.status].label.toLowerCase(), detail: statusInfo[s.status].help, href: sourceHref(s.id) });
     }
+    const invalid = s.invalid_skills?.length ?? 0;
+    if (invalid) out.push({ id: 'src-invalid-' + s.id, tone: 'warning', title: s.id + ': ' + invalid + ' invalid skill' + (invalid === 1 ? '' : 's'), detail: 'See the validation reasons. These skills cannot be assigned or served.', href: sourceHref(s.id) });
     if (s.last_error) {
-      out.push({ id: 'src-err-' + s.id, tone: 'warning', title: s.id + ': last check failed', detail: s.last_error, href: '#/sources' });
+      out.push({ id: 'src-err-' + s.id, tone: 'warning', title: s.id + ': last check failed', detail: s.last_error, href: sourceHref(s.id) });
     } else if (s.poll_every_seconds > 0 && !isNever(s.last_poll_at)) {
       const late = now.getTime() - new Date(s.last_poll_at).getTime() > 3 * s.poll_every_seconds * 1000;
-      if (late) out.push({ id: 'src-late-' + s.id, tone: 'warning', title: s.id + ' has not been checked lately', detail: 'Last checked ' + relativeTime(s.last_poll_at, now) + '.', href: '#/sources' });
+      if (late) out.push({ id: 'src-late-' + s.id, tone: 'warning', title: s.id + ' has not been checked lately', detail: 'Last checked ' + relativeTime(s.last_poll_at, now) + '.', href: sourceHref(s.id) });
     }
   }
   for (const a of agents) {
     if (a.served.length < a.assigned.length) {
-      out.push({ id: 'agent-short-' + a.id, tone: 'warning', title: a.id + ' gets ' + a.served.length + ' of ' + a.assigned.length + ' skills', detail: 'Some assigned skills come from a source that serves nothing right now.', href: '#/agents' });
+      out.push({ id: 'agent-short-' + a.id, tone: 'warning', title: a.id + ' gets ' + a.served.length + ' of ' + a.assigned.length + ' skills', detail: 'See which assigned skills are unavailable and inspect their sources.', href: agentHref(a.id) });
     }
     const quiet = !splitAgent(a.id).profile && a.assigned.length > 0 && (isNever(a.last_seen_at) || now.getTime() - new Date(a.last_seen_at).getTime() > 3 * DAY);
     if (quiet) {
-      out.push({ id: 'agent-quiet-' + a.id, tone: 'warning', title: a.id + ' has not connected ' + (isNever(a.last_seen_at) ? 'yet' : 'for ' + relativeTime(a.last_seen_at, now).replace(' ago', '')), detail: 'It has skills assigned but has not fetched them recently.', href: '#/agents' });
+      out.push({ id: 'agent-quiet-' + a.id, tone: 'warning', title: a.id + ' has not connected ' + (isNever(a.last_seen_at) ? 'yet' : 'for ' + relativeTime(a.last_seen_at, now).replace(' ago', '')), detail: 'It has skills assigned but has not fetched them recently.', href: agentHref(a.id) });
     }
   }
   return out.sort((x, y) => (x.tone === y.tone ? 0 : x.tone === 'error' ? -1 : 1));
@@ -60,31 +62,32 @@ function Stat({ label, value, note, tone }: { label: string; value: number; note
   );
 }
 
+// Keep last-good data on refresh failure. Ignore responses after a retry or unmount.
+function useRead<T>(read: () => Promise<T>) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ data?: T; error: string | null; loading: boolean }>({ loading: true, error: null });
+  useEffect(() => {
+    let current = true;
+    setState(s => ({ ...s, loading: true, error: null }));
+    read().then(data => { if (current) setState({ data, error: null, loading: false }); },
+      e => { if (current) setState(s => ({ ...s, loading: false, error: errorMessage(e) })); });
+    return () => { current = false; };
+  }, [attempt, read]);
+  return { ...state, retry: () => setAttempt(n => n + 1) };
+}
+const readHealth = () => Promise.all([api.sources(), api.agents()]);
+const readChanges = () => api.activity(8);
+
 export function Dashboard({ selfSubject }: { selfSubject: string }) {
-  const [data, setData] = useState<{ sources: Source[]; agents: Agent[]; activity: Activity[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    Promise.all([api.sources(), api.agents(), api.activity(8)])
-      .then(([sources, agents, activity]) => setData({ sources, agents, activity }))
-      .catch((e) => setError(errorMessage(e)));
-  }, []);
-  useEffect(load, [load]);
-
-  if (!data) {
-    return (
-      <VStack gap={4}>
-        <Heading level={1}>Status</Heading>
-        <ErrorBanner error={error} onDismiss={() => setError(null)} />
-        {!error && <Spinner label="Loading status" />}
-      </VStack>
-    );
-  }
-  const { sources, agents, activity } = data;
+  const health = useRead(readHealth);
+  const changes = useRead(readChanges);
+  const [sources, agents] = health.data ?? [[], []];
+  const activity = changes.data;
   const issues = attention(sources, agents);
   const serving = sources.filter((s) => s.status === 'serving').length;
   const skills = sources.reduce((n, s) => n + (s.serving_sha ? s.skills.length : 0), 0);
   const blocked = sources.reduce((n, s) => n + (s.serving_sha ? 0 : s.skills.length), 0);
+  const invalid = sources.reduce((n, s) => n + (s.invalid_skills?.length ?? 0), 0);
   const bases = agents.filter((a) => !splitAgent(a.id).profile);
   const profiles = agents.length - bases.length;
   const delivered = agents.reduce((n, a) => n + a.served.length, 0);
@@ -96,21 +99,23 @@ export function Dashboard({ selfSubject }: { selfSubject: string }) {
           <Heading level={1}>Status</Heading>
           <Text type="body" color="secondary">What skills-mcp is serving right now, and anything that needs a look.</Text>
         </VStack>
-        <Button variant="secondary" label="Reload" onClick={load} />
+        <Button variant="secondary" label="Reload" onClick={() => { health.retry(); changes.retry(); }} isLoading={health.loading || changes.loading} />
       </HStack>
-      <ErrorBanner error={error} onDismiss={() => setError(null)} />
+      <ErrorBanner title="Couldn’t load source and agent health" error={health.error} onRetry={health.retry} />
+      {health.loading && !health.data && <Spinner label="Loading status" />}
+      {health.data && <>
 
-      <Grid columns={{ minWidth: 200, repeat: 'fill' }} gap={3}>
+      {issues.length > 0 && <button type="button" className="attention-jump" onClick={() => document.getElementById('attention')?.focus()}>{issues.length} {issues.length === 1 ? 'issue needs' : 'issues need'} attention ↓</button>}
+      <div className="status-metrics">
         <Stat label="Sources serving" value={serving} note={'of ' + sources.length + ' sources'} tone={serving === sources.length ? 'success' : 'warning'} />
-        <Stat label="Skills available" value={skills} note={blocked ? blocked + ' more held back' : 'none held back'} tone={blocked ? 'warning' : undefined} />
+        <Stat label="Skills available" value={skills} note={blocked + ' valid held back · ' + invalid + ' invalid'} tone={blocked || invalid ? 'warning' : undefined} />
         <Stat label="Agents" value={bases.length} note={profiles ? profiles + ' profile' + (profiles > 1 ? 's' : '') : 'no profiles'} />
-        <Stat label="Skills delivered" value={delivered} note="across all agents and profiles" />
-        <Stat label="Need a look" value={issues.length} note={issues.length ? 'see below' : 'all clear'} tone={issues.length ? (issues.some((i) => i.tone === 'error') ? 'error' : 'warning') : 'success'} />
-      </Grid>
+        <Stat label="Servable assignments" value={delivered} note="across all agents and profiles" />
+      </div>
 
       <Card padding={4} maxWidth={1100}>
         <VStack gap={3}>
-          <Heading level={2}>Needs a look</Heading>
+          <h2 className="attention-title" id="attention" tabIndex={-1}>Needs a look</h2>
           {issues.length === 0 ? (
             <HStack gap={2} vAlign="center">
               <Badge variant="success" label="All clear" />
@@ -119,63 +124,59 @@ export function Dashboard({ selfSubject }: { selfSubject: string }) {
           ) : (
             <ul className="issue-list">
               {issues.map((i) => (
-                <li key={i.id}>
+                <li key={i.id}><a className="issue-target" href={i.href}>
                   <Badge variant={i.tone} label={i.tone === 'error' ? 'Blocked' : 'Check'} />
                   <VStack gap={0.5}>
-                    <Link href={i.href} weight="semibold" label={i.title}>{i.title}</Link>
+                    <strong>{i.title}</strong>
                     <Text type="supporting" color="secondary">{i.detail}</Text>
                   </VStack>
-                </li>
+                </a></li>
               ))}
             </ul>
           )}
         </VStack>
       </Card>
 
-      <Grid columns={{ minWidth: 420, repeat: 'fill' }} gap={4}>
+      </>}
+      <div className="status-panels">
+        {health.data &&
         <Card padding={4}>
           <VStack gap={3}>
             <HStack justify="between" vAlign="center">
               <Heading level={2}>Sources</Heading>
               <Link href="#/sources" label="All sources">All sources</Link>
             </HStack>
-            <ul className="row-list">
-              {sources.map((s) => (
-                <li key={s.id}>
-                  <Text type="body" weight="semibold">{s.id}</Text>
-                  <StatusBadge status={s.status} />
-                  <Text type="supporting" color="secondary">
-                    {s.skills.length} skills · {s.serving_sha ? 'version from ' + relativeTime(s.commit_at) : 'nothing served'} · checked {relativeTime(s.last_poll_at)}
-                  </Text>
-                </li>
-              ))}
+            <ul className="row-list dashboard-sources">
+              {sources.map(s => <li key={s.id}><a href={sourceHref(s.id)}><SourceSummary source={s} /><small className="dashboard-source-meta">{s.skills.length} valid skills · checked {relativeTime(s.last_poll_at)}</small></a></li>)}
             </ul>
           </VStack>
-        </Card>
+        </Card>}
         <Card padding={4}>
           <VStack gap={3}>
             <HStack justify="between" vAlign="center">
               <Heading level={2}>Recent changes</Heading>
               <Link href="#/activity" label="All activity">All activity</Link>
             </HStack>
-            {activity.length === 0 ? (
+            <ErrorBanner title="Couldn’t load recent changes" error={changes.error} onRetry={changes.retry} />
+            {changes.loading && !activity && <Spinner label="Loading recent changes" />}
+            {activity && (activity.length === 0 ? (
               <Text type="body" color="secondary">Nothing yet.</Text>
             ) : (
               <ul className="row-list">
                 {activity.map((a) => (
                   <li key={a.id}>
-                    <Text type="body" weight="semibold">{a.action.replace(/_/g, ' ')}</Text>
+                    <Text type="body" weight="semibold">{eventSummary(a)}</Text>
                     <span title={absoluteTime(a.at)}><Text type="supporting" color="secondary">{relativeTime(a.at)}</Text></span>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {principalLabel(a.principal, selfSubject)} · {detailText(a.detail)}
+                    <Text type="supporting" color="secondary">
+                      {principalLabel(a.principal, selfSubject)}
                     </Text>
                   </li>
                 ))}
               </ul>
-            )}
+            ))}
           </VStack>
         </Card>
-      </Grid>
+      </div>
     </VStack>
   );
 }

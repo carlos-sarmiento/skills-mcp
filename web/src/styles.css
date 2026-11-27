@@ -63,10 +63,13 @@
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Wrap long names rather than clip them: overflow:hidden on a nowrap line
+     inside the Collapsible trigger cut off descenders ("remote-shell" read as
+     "aqent-ssh"). */
+  overflow-wrap: anywhere;
+  padding-block: 1px;
 }
+.agent-head { display: inline-flex; flex-direction: column; align-items: center; max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-align: center; line-height: 1.2; }
 
 /* A profile row sits under its agent. */
 .profile-row {
@@ -74,6 +77,27 @@
 }
 
 /* Status page. */
+.status-metrics, .status-panels { display:grid; gap:12px; min-width:0; }
+.status-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.status-panels { grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); }
+.status-panels > *, .row-list li > * { min-width:0; overflow-wrap:anywhere; }
+.source-summary { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; min-width:0; overflow-wrap:anywhere; }
+.dashboard-source-meta { display:block; margin-top:3px; color:#52525b; }
+.source-version { color:#52525b; font-size:.8125rem; }
+.dashboard-sources li { display:block !important; }
+.dashboard-sources a { display:block; }
+.dashboard-sources .source-summary { display:grid; grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr); justify-items:start; }
+.issue-target, .dashboard-sources a { color:inherit; text-decoration:none; padding:5px; border-radius:4px; }
+.issue-target:hover strong, .dashboard-sources a:hover strong { text-decoration:underline; }
+.issue-target:focus-visible, .dashboard-sources a:focus-visible, .attention-jump:focus-visible { outline:2px solid #2459aa; outline-offset:2px; }
+.attention-title { font-size:1.2rem; font-weight:650; }
+.attention-jump { align-self:flex-start; color:#713d06; border-inline-start:4px solid #b45309; padding:6px 12px; background:transparent; font-weight:650; cursor:pointer; }
+@media(max-width:700px){
+  .status-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .status-panels { grid-template-columns:minmax(0,1fr); }
+  .dashboard-sources .source-summary { grid-template-columns:minmax(0,1fr) auto; }
+  .dashboard-sources .source-version { grid-column:1/-1; }
+}
 .stat-value {
   font-size: 30px;
   line-height: 36px;
@@ -91,15 +115,24 @@
   display: grid;
   gap: 12px;
 }
-.issue-list li {
+.issue-target {
   display: grid;
-  grid-template-columns: 80px 1fr;
+  grid-template-columns: 80px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
 .row-list li {
   display: grid;
-  grid-template-columns: minmax(120px, max-content) max-content 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, .65fr);
   gap: 4px 12px;
   align-items: center;
 }
+
+/* Activity: one compact stacked row per event. */
+.activity-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.activity-list li { padding: 8px 0; border-bottom: 1px solid #e4e4e7; min-width: 0; }
+.activity-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.activity-meta { color: #52525b; font-size: .8125rem; white-space: nowrap; }
+.activity-detail { color: #52525b; font-size: .8125rem; margin-top: 2px; overflow-wrap: anywhere; }
+.activity-detail code { font-size: .75rem; color: #3f3f46; margin-inline-end: 6px; }
+.linked-row { box-shadow: inset 3px 0 0 #2459aa; padding-inline-start: 8px; margin-inline-start: -8px; }

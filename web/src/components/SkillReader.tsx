@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Drawer } from '@astryxdesign/core/Drawer';
+import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
-import { Heading, Text } from '@astryxdesign/core/Text';
+import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Markdown } from '@astryxdesign/core/Markdown';
 import { Spinner } from '@astryxdesign/core/Spinner';
@@ -27,11 +27,13 @@ export function SkillReader({ target, onClose }: { target: ReaderTarget | null; 
   const [file, setFile] = useState<SkillFileContent | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!target) return;
     setPath('SKILL.md');
     setFiles([]);
+    setListError(null);
     let live = true;
     api
       .source(target.source)
@@ -40,7 +42,7 @@ export function SkillReader({ target, onClose }: { target: ReaderTarget | null; 
         const sk = s.skills.find((x) => x.name === target.name);
         setFiles(sk?.files ?? []);
       })
-      .catch(() => undefined);
+      .catch((e) => live && setListError(errorMessage(e)));
     return () => {
       live = false;
     };
@@ -51,6 +53,7 @@ export function SkillReader({ target, onClose }: { target: ReaderTarget | null; 
     let live = true;
     setLoading(true);
     setError(null);
+    setFile(null);
     api
       .file(target.source, target.name, path)
       .then((f) => live && setFile(f))
@@ -75,13 +78,9 @@ export function SkillReader({ target, onClose }: { target: ReaderTarget | null; 
     >
       {target && (
         <VStack gap={4}>
-          <VStack gap={1}>
-            <Heading level={2}>{target.name}</Heading>
-            <Text type="supporting" color="secondary">
-              From source {target.source}
-            </Text>
-            <Text type="body">{target.description}</Text>
-          </VStack>
+          <DrawerHeader title={target.name} subtitle={`From source ${target.source}`} onOpenChange={(open) => !open && onClose()} />
+          <Text type="body">{target.description}</Text>
+          <ErrorBanner title="Couldn’t list this skill’s files" error={listError} />
           <HStack gap={3} vAlign="end" wrap="wrap">
             <Selector label="File" options={options} value={path} onChange={(v) => setPath(v)} />
             {file && (
@@ -91,7 +90,7 @@ export function SkillReader({ target, onClose }: { target: ReaderTarget | null; 
               </Text>
             )}
           </HStack>
-          <ErrorBanner error={error} />
+          <ErrorBanner title={`Couldn’t load ${path}`} error={error} />
           {loading && <Spinner label="Loading file" />}
           {!loading && file && file.binary && (
             <Text type="body" color="secondary">

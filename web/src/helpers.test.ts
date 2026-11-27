@@ -20,10 +20,11 @@ describe('format', () => {
     expect(relativeTime('2026-11-18T07:30:00Z', now)).toBe('30 min ago');
     expect(relativeTime('2026-11-18T05:00:00Z', now)).toBe('3 h ago');
   });
-  it('never shows a person subject', () => {
+  it('identifies the current person and distinguishes other audit subjects', () => {
     expect(principalLabel('agent:felix')).toBe('Agent felix');
     expect(principalLabel('human:abc-123', 'abc-123')).toBe('You');
-    expect(principalLabel('human:abc-123', 'other')).toBe('A person');
+    expect(principalLabel('human:abc-123', 'other')).toBe('abc-123');
+    expect(principalLabel('abc-123', 'abc-123')).toBe('You');
     expect(shortSha('')).toBe('—');
   });
 });

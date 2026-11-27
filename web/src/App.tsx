@@ -13,51 +13,46 @@ import { Activity } from './screens/Activity';
 import { SkillReader, type ReaderTarget } from './components/SkillReader';
 import { ErrorBanner } from './components/ErrorBanner';
 
-export type Route = 'status' | 'assignments' | 'sources' | 'agents' | 'activity';
-const ROUTES: { id: Route; label: string; icon: string }[] = [
-  { id: 'status', label: 'Status', icon: 'home' },
-  { id: 'assignments', label: 'Assignments', icon: 'grid' },
-  { id: 'sources', label: 'Sources', icon: 'folder' },
-  { id: 'agents', label: 'Agents', icon: 'user' },
+import { useHash, routeFromHash, type Route } from './routing';
+export { routeFromHash } from './routing';
+const ROUTES: { id: Route; label: string; icon: 'info' | 'viewColumns' | 'upload' | 'wrench' | 'clock' }[] = [
+  { id: 'status', label: 'Status', icon: 'info' },
+  { id: 'assignments', label: 'Assignments', icon: 'viewColumns' },
+  { id: 'sources', label: 'Sources', icon: 'upload' },
+  { id: 'agents', label: 'Agents', icon: 'wrench' },
   { id: 'activity', label: 'Activity', icon: 'clock' },
 ];
 
-export function routeFromHash(hash: string): Route {
-  const id = hash.replace(/^#\/?/, '');
-  return (ROUTES.find((r) => r.id === id)?.id ?? 'status') as Route;
-}
 
 export function App() {
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
+  const route = routeFromHash(useHash());
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reader, setReader] = useState<ReaderTarget | null>(null);
 
-  useEffect(() => {
-    const onHash = () => setRoute(routeFromHash(window.location.hash));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
 
+
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setError(null);
     loadSession()
       .then(setSession)
       .catch((e) => setError(errorMessage(e)));
-  }, []);
+  }, [attempt]);
 
   const sideNav = (
     <SideNav
       header={
         <VStack gap={0.5}>
           <Text type="large" weight="semibold">Skills</Text>
-          <Text type="supporting" color="secondary">skills.example.com</Text>
+          <Text type="supporting" color="secondary">Skill delivery console</Text>
         </VStack>
       }
-      footer={session ? <Text type="supporting" color="secondary">Signed in as {session.name || 'you'}</Text> : undefined}
+      footer={session ? <Text type="supporting" color="secondary">Signed in as {session.name || session.subject}</Text> : undefined}
     >
       <SideNavSection title="Manage" isHeaderHidden>
         {ROUTES.map((r) => (
-          <SideNavItem key={r.id} label={r.label} href={`#/${r.id}`} isSelected={route === r.id} />
+          <SideNavItem key={r.id} label={r.label} icon={r.icon} href={`#/${r.id}`} isSelected={route === r.id} />
         ))}
       </SideNavSection>
     </SideNav>
@@ -65,7 +60,7 @@ export function App() {
 
   return (
     <AppShell sideNav={sideNav} contentPadding={6} variant="section">
-      {error && <ErrorBanner error={error} />}
+      {error && <ErrorBanner title="Couldn’t load your session" error={error} onRetry={() => setAttempt(a => a + 1)} />}
       {!session && !error && <Spinner label="Signing in" />}
       {session && (
         <>

@@ -5,7 +5,7 @@ import { Table, pixel, type TableColumn } from '@astryxdesign/core/Table';
 import { Button } from '@astryxdesign/core/Button';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Drawer } from '@astryxdesign/core/Drawer';
+import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { Token } from '@astryxdesign/core/Token';
@@ -17,6 +17,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { ErrorBanner } from '../components/ErrorBanner';
 import type { ReaderTarget } from '../components/SkillReader';
 import { SourceForm } from './SourceForm';
+import { clearHashParams, useHashParams } from '../routing';
 
 type Row = Source & Record<string, unknown>;
 
@@ -43,16 +44,34 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
   }, []);
   useEffect(load, [load]);
 
+  // A deep link (#/sources?id=kit, or &review=1 from a Status alert) opens
+  // that source's details, or its review when it is still flagged.
+  const params = useHashParams();
+  const linkedId = params.get('id');
+  const linkedReview = params.get('review') === '1';
+  useEffect(() => {
+    if (!linkedId || !sources) return;
+    const target = sources.find((x) => x.id === linkedId);
+    if (target && linkedReview && target.status === 'flagged') setApproving(target);
+    else if (target) setDetailsId(target.id);
+    else setError(`Source ${linkedId} no longer exists.`);
+    clearHashParams();
+  }, [linkedId, linkedReview, sources]);
+
   const replace = (s: Source) => setSources((cur) => (cur ? cur.map((x) => (x.id === s.id ? s : x)) : [s]));
 
-  const run = async (id: string, op: () => Promise<Source | void>) => {
+  // run performs one source action and reports whether it succeeded, so a
+  // caller only closes its dialog or drops the row after the server agreed.
+  const run = async (id: string, op: () => Promise<Source | void>): Promise<boolean> => {
     setBusy((b) => new Set(b).add(id));
     setError(null);
     try {
       const s = await op();
       if (s) replace(s);
+      return true;
     } catch (e) {
       setError(errorMessage(e));
+      return false;
     } finally {
       setBusy((b) => {
         const n = new Set(b);
@@ -212,7 +231,7 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
                   isLoading={busy.has(approving.id)}
                   onClick={() => {
                     const s = approving;
-                    void run(s.id, () => api.approve(s.id, s.head_sha)).then(() => setApproving(null));
+                    void run(s.id, () => api.approve(s.id, s.head_sha)).then((ok) => ok && setApproving(null));
                   }}
                 />
               </HStack>
@@ -238,7 +257,8 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
                   isLoading={busy.has(removing.id)}
                   onClick={() => {
                     const s = removing;
-                    void run(s.id, () => api.removeSource(s.id)).then(() => {
+                    void run(s.id, () => api.removeSource(s.id)).then((ok) => {
+                      if (!ok) return;
                       setRemoving(null);
                       setSources((cur) => cur?.filter((x) => x.id !== s.id) ?? null);
                     });
@@ -296,8 +316,8 @@ function SourceDetails({
     <Drawer label={source ? `Source ${source.id}` : 'Source'} isOpen={source !== null} onOpenChange={(o) => !o && onClose()} side="end" width={640} padding={4}>
       {source && (
         <VStack gap={4}>
+          <DrawerHeader title={source.id} onOpenChange={(o) => !o && onClose()} />
           <VStack gap={1}>
-            <Heading level={2}>{source.id}</Heading>
             <HStack gap={2} wrap="wrap" vAlign="center">
               <StatusBadge status={source.status} />
               <Text type="supporting" color="secondary">

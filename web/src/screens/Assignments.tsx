@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Table, pixel, type TableColumn } from '@astryxdesign/core/Table';
@@ -49,13 +49,20 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Set<string>>(new Set());
 
+  // Only the newest matrix read may land: a slow read started before a later
+  // toggle would otherwise overwrite that toggle on screen.
+  const seq = useRef(0);
+  const inflight = useRef(0);
   const load = useCallback(() => {
+    const mine = ++seq.current;
     api
       .matrix()
       .then((m) => {
-        setMatrix(m);
+        if (mine === seq.current && inflight.current === 0) setMatrix(m);
       })
-      .catch((e) => setError(errorMessage(e)));
+      .catch((e) => {
+        if (mine === seq.current) setError(errorMessage(e));
+      });
   }, []);
 
   useEffect(load, [load]);
@@ -64,14 +71,17 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
     if (!matrix) return;
     const id = agent + '\u0000' + key;
     setPending((p) => new Set(p).add(id));
-    setMatrix(toggled(matrix, agent, key, on));
+    setMatrix((m) => (m ? toggled(m, agent, key, on) : m));
     setError(null);
+    inflight.current++;
+    seq.current++; // any read already in flight predates this change
     try {
       if (on) await api.assign(agent, [key]);
       else await api.unassign(agent, [key]);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      inflight.current--;
       setPending((p) => {
         const n = new Set(p);
         n.delete(id);
@@ -85,6 +95,10 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
 
   const columns = useMemo<TableColumn<Row>[]>(() => {
     if (!matrix) return [];
+    // Hide metadata columns that no skill fills; they would only push the
+    // agent columns off screen.
+    const hasCategory = matrix.skills.some((s) => s.category);
+    const hasTags = matrix.skills.some((s) => (s.tags ?? []).length > 0);
     const cols: TableColumn<Row>[] = [
       {
         key: 'name',
@@ -124,24 +138,24 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
           </HStack>
         )),
       },
-      {
+      ...(!hasCategory ? [] : [{
         key: 'category',
         header: 'Category',
         width: pixel(190),
-        renderCell: (s) => (s.category ? <Token size="sm" color={pillColor(s.category)} label={prettyLabel(s.category)} /> : null),
-      },
-      {
+        renderCell: (s: Row) => (s.category ? <Token size="sm" color={pillColor(s.category)} label={prettyLabel(s.category)} /> : null),
+      } satisfies TableColumn<Row>]),
+      ...(!hasTags ? [] : [{
         key: 'tags',
         header: 'Tags',
         width: pixel(170),
-        renderCell: (s) => (
+        renderCell: (s: Row) => (
           <HStack gap={1} wrap="wrap">
             {(s.tags ?? []).map((t) => (
               <Token key={t} size="sm" color={pillColor(t)} label={t} />
             ))}
           </HStack>
         ),
-      },
+      } satisfies TableColumn<Row>]),
     ];
     for (const agent of orderAgents(matrix.agents)) {
       const assigned = new Set(matrix.cells[agent] ?? []);
@@ -201,11 +215,11 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
 // reads as part of that agent.
 function AgentHeader({ id }: { id: string }) {
   const { agent, profile } = splitAgent(id);
-  if (!profile) return <>{agent}</>;
+  if (!profile) return <span className="agent-head" title={id}>{agent}</span>;
   return (
-    <VStack gap={0}>
+    <span className="agent-head agent-head-profile" title={id}>
       <Text type="supporting" color="secondary">{agent}@</Text>
       <span>{profile}</span>
-    </VStack>
+    </span>
   );
 }
