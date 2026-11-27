@@ -14,6 +14,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { orderAgents, pillColor, prettyLabel, splitAgent } from '../format';
 import { ErrorBanner } from '../components/ErrorBanner';
 import type { ReaderTarget } from '../components/SkillReader';
+import { useNarrow } from '../media';
 
 type Row = MatrixSkill & Record<string, unknown>;
 
@@ -23,6 +24,24 @@ export function toggled(m: Matrix, agent: string, key: string, on: boolean): Mat
   if (on) cur.add(key);
   else cur.delete(key);
   return { ...m, cells: { ...m.cells, [agent]: [...cur] } };
+}
+
+// notServedNote explains why a skill is not served yet, by its source's
+// status: a flagged or failed scan needs a person, while a source that is
+// still syncing or being scanned will serve on its own.
+export function notServedNote(s: Pick<MatrixSkill, 'source' | 'status'>): string {
+  switch (s.status) {
+    case 'flagged':
+      return `Not served: ${s.source} is flagged. A ticked box takes effect once its commit is approved.`;
+    case 'scan_failed':
+      return `Not served: the scan of ${s.source} failed. A ticked box takes effect once a scan passes or the commit is approved.`;
+    case 'scan_pending':
+      return `Not served yet: ${s.source} is being scanned. A ticked box takes effect when the scan passes.`;
+    case 'never_synced':
+      return `Not served yet: ${s.source} has not been checked. A ticked box takes effect after its first check.`;
+    default:
+      return `Not served: ${s.source} serves nothing right now.`;
+  }
 }
 
 // sortSkills puts skills that can be served first, then orders by key.
@@ -91,6 +110,7 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
     }
   };
 
+  const narrow = useNarrow();
   const rows = useMemo(() => (matrix ? (filterSkills(matrix.skills, query) as Row[]) : []), [matrix, query]);
 
   const columns = useMemo<TableColumn<Row>[]>(() => {
@@ -119,6 +139,11 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
                 <Text type="supporting" color="secondary">
                   {s.description}
                 </Text>
+                {!s.serving && !narrow && (
+                  <Text type="supporting" color="secondary">
+                    {notServedNote(s)}
+                  </Text>
+                )}
                 <Link label={'Read ' + s.name} onClick={() => onOpenSkill({ source: s.source, name: s.name, description: s.description })}>
                   Read skill
                 </Link>
@@ -166,7 +191,7 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
         align: 'center',
         renderCell: (s) => (
           <CheckboxInput
-            label={`Give ${s.name} to ${agent}`}
+            label={s.serving ? `Give ${s.name} to ${agent}` : `Give ${s.name} to ${agent} once ${s.source} is served`}
             isLabelHidden
             value={assigned.has(s.key)}
             isDisabled={pending.has(agent + '\u0000' + s.key)}
@@ -177,7 +202,7 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
     }
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, pending]);
+  }, [matrix, pending, narrow]);
 
   return (
     <VStack gap={4}>
@@ -203,7 +228,37 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
           ) : rows.length === 0 ? (
             <EmptyState title="No skills" description={query ? 'No skill matches that search.' : 'Add a source to find skills.'} />
           ) : (
-            <Table data={rows} columns={columns} idKey="key" density="compact" dividers="rows" hasHover />
+            narrow ? (
+              <ul className="card-list" aria-label="Skills">
+                {rows.map((s) => (
+                  <li key={s.key} className="card-row">
+                    <div className="card-title">{columns[0].renderCell!(s)}</div>
+                    <div className="card-inline">
+                      <span>{s.source}</span>
+                      {s.status !== 'serving' && <StatusBadge status={s.status} />}
+                    </div>
+                    {!s.serving && (
+                      <Text type="supporting" color="secondary">
+                        {notServedNote(s)}
+                      </Text>
+                    )}
+                    <div className="assign-grid">
+                      {orderAgents(matrix.agents).map((agent) => (
+                        <CheckboxInput
+                          key={agent}
+                          label={agent}
+                          value={(matrix.cells[agent] ?? []).includes(s.key)}
+                          isDisabled={pending.has(agent + '\u0000' + s.key)}
+                          onChange={(on) => void setCell(agent, s.key, on)}
+                        />
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Table data={rows} columns={columns} idKey="key" density="compact" dividers="rows" hasHover />
+            )
           )}
         </>
       )}

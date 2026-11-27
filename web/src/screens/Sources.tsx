@@ -18,6 +18,8 @@ import { ErrorBanner } from '../components/ErrorBanner';
 import type { ReaderTarget } from '../components/SkillReader';
 import { SourceForm } from './SourceForm';
 import { clearHashParams, useHashParams } from '../routing';
+import { useNarrow } from '../media';
+import { CardList } from '../components/CardList';
 
 type Row = Source & Record<string, unknown>;
 
@@ -46,6 +48,18 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
 
   // A deep link (#/sources?id=kit, or &review=1 from a Status alert) opens
   // that source's details, or its review when it is still flagged.
+  // A new source shows "not checked yet" until its first check finishes in the
+  // background; poll until no source is waiting so it updates by itself.
+  const waiting = sources?.some((x) => x.status === 'never_synced' || x.status === 'scan_pending') ?? false;
+  // An interval, not a one-shot re-armed by each result: a failed read must
+  // not end the polling.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setInterval(load, 5000);
+    return () => window.clearInterval(t);
+  }, [waiting, load]);
+  const narrow = useNarrow();
+
   const params = useHashParams();
   const linkedId = params.get('id');
   const linkedReview = params.get('review') === '1';
@@ -197,9 +211,11 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
       {sources && sources.length === 0 && (
         <EmptyState title="No sources yet" description="Add a repository that has folders with a SKILL.md file." />
       )}
-      {sources && sources.length > 0 && (
+      {sources && sources.length > 0 && (narrow ? (
+        <CardList label="Sources" rows={sources as Row[]} columns={columns} rowKey={(x) => x.id} inline={['kind', 'status']} />
+      ) : (
         <Table data={sources as Row[]} columns={columns} idKey="id" density="compact" dividers="rows" verticalAlign="top" />
-      )}
+      ))}
 
       <SourceForm
         isOpen={formOpen}
@@ -252,7 +268,7 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
               <HStack gap={2} hAlign="end">
                 <Button variant="secondary" label="Cancel" onClick={() => setRemoving(null)} />
                 <Button
-                  variant="primary"
+                  variant="destructive"
                   label="Remove source"
                   isLoading={busy.has(removing.id)}
                   onClick={() => {

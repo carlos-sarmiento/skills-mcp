@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-import { Assignments } from './Assignments';
+import { Assignments, notServedNote } from './Assignments';
 import { loadSession } from '../api';
 import { mockFetch } from '../test/fetch';
 import type { Matrix } from '../api';
@@ -68,9 +68,46 @@ describe('Assignments', () => {
       'GET /api/matrix': () => ({ json: matrix }),
     });
     renderIt();
-    await screen.findByRole('checkbox', { name: 'Give odd to oli' });
+    await screen.findByRole('checkbox', { name: 'Give odd to oli once ext is served' });
     await userEvent.type(screen.getByRole('textbox', { name: /Find a skill/ }), 'react');
-    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Give odd to oli' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Give odd to oli once ext is served' })).not.toBeInTheDocument());
     expect(screen.getByRole('checkbox', { name: 'Give astryx to oli' })).toBeInTheDocument();
+  });
+
+  it('shows a card with labelled boxes per skill on a phone', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
+      matches: true, media: q, onchange: null,
+      addListener: () => undefined, removeListener: () => undefined,
+      addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false,
+    }) as unknown as MediaQueryList);
+    let current: Matrix = structuredClone(matrix);
+    const calls = mockFetch({
+      'GET /api/session': () => ({ json: { subject: 's', name: 'C', csrf: 'tok' } }),
+      'GET /api/matrix': () => ({ json: current }),
+      'POST /api/agents/oli/assign': (b) => {
+        current = { ...current, cells: { ...current.cells, oli: (b as { skills: string[] }).skills } };
+        return { status: 204 };
+      },
+    });
+    await loadSession();
+    renderIt();
+    const list = await screen.findByRole('list', { name: 'Skills' });
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const cards = within(list).getAllByRole('listitem');
+    expect(cards).toHaveLength(2);
+    // Each agent is a visible, labelled box on the card.
+    expect(within(cards[0]).getByRole('checkbox', { name: 'felix' })).toBeChecked();
+    await userEvent.click(within(cards[0]).getByRole('checkbox', { name: 'oli' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/agents/oli/assign'))).toBe(true));
+    // A blocked source says the box only takes effect after approval.
+    expect(within(cards[1]).getByText(/ext is flagged.*once its commit is approved/)).toBeInTheDocument();
+  });
+
+  it('explains a skill that is not served by its source status', () => {
+    expect(notServedNote({ source: 'gh', status: 'flagged' })).toMatch(/flagged.*approved/);
+    expect(notServedNote({ source: 'gh', status: 'scan_failed' })).toMatch(/scan of gh failed/);
+    // A source that is still syncing or scanning is not "blocked" and needs no approval.
+    expect(notServedNote({ source: 'gh', status: 'scan_pending' })).not.toMatch(/approv|blocked/);
+    expect(notServedNote({ source: 'new', status: 'never_synced' })).not.toMatch(/approv|blocked/);
   });
 });

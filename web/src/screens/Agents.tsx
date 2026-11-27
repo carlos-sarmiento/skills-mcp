@@ -12,10 +12,15 @@ import { api, errorMessage, type Agent } from '../api';
 import { absoluteTime, orderAgents, relativeTime, splitAgent } from '../format';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { clearHashParams, useHashParams } from '../routing';
+import { useNarrow } from '../media';
+import { CardList } from '../components/CardList';
 
 type Row = Agent & Record<string, unknown>;
 
-export const AGENT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// Base agent IDs as the server accepts them (engine.go agentRe without the
+// @profile suffix): up to 128 letters, digits, dots, dashes, underscores or
+// colons. Profiles are added separately.
+export const AGENT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 // Ilekun profile names.
 export const PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -34,6 +39,9 @@ export function Agents() {
   const [removing, setRemoving] = useState<Agent | null>(null);
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [newProfile, setNewProfile] = useState('');
+  // Errors from a dialog's own action show inside that dialog; the page
+  // banner behind a modal is hidden from view.
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.agents().then(setAgents).catch((e) => setError(errorMessage(e)));
@@ -42,6 +50,7 @@ export function Agents() {
 
   // A deep link (#/agents?id=felix from a Status alert) marks that agent's
   // row and scrolls it into view.
+  const narrow = useNarrow();
   const linkedId = useHashParams().get('id');
   const [highlight, setHighlight] = useState<string | null>(null);
   useEffect(() => {
@@ -57,14 +66,14 @@ export function Agents() {
 
   const add = async () => {
     setSaving(true);
-    setError(null);
+    setDialogError(null);
     try {
       await api.addAgent(newId.trim());
       setAdding(false);
       setNewId('');
       load();
     } catch (e) {
-      setError(errorMessage(e));
+      setDialogError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -72,14 +81,14 @@ export function Agents() {
 
   const addProfile = async (agent: string) => {
     setSaving(true);
-    setError(null);
+    setDialogError(null);
     try {
       await api.addAgent(agent + '@' + newProfile.trim());
       setProfileFor(null);
       setNewProfile('');
       load();
     } catch (e) {
-      setError(errorMessage(e));
+      setDialogError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -87,13 +96,13 @@ export function Agents() {
 
   const remove = async (a: Agent) => {
     setSaving(true);
-    setError(null);
+    setDialogError(null);
     try {
       await api.removeAgent(a.id);
       setRemoving(null);
       load();
     } catch (e) {
-      setError(errorMessage(e));
+      setDialogError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -181,29 +190,35 @@ export function Agents() {
       <ErrorBanner error={error} onDismiss={() => setError(null)} />
       {!agents && !error && <Spinner label="Loading agents" />}
       {agents && agents.length === 0 && <EmptyState title="No agents yet" description="No agent has connected and none was added." />}
-      {agents && agents.length > 0 && <Table data={sortedAgents(agents) as Row[]} columns={columns} idKey="id" density="compact" dividers="rows" />}
+      {agents && agents.length > 0 && (narrow ? (
+        <CardList label="Agents" rows={sortedAgents(agents) as Row[]} columns={columns} rowKey={(a) => a.id} />
+      ) : (
+        <Table data={sortedAgents(agents) as Row[]} columns={columns} idKey="id" density="compact" dividers="rows" />
+      ))}
 
-      <Dialog isOpen={adding} onOpenChange={(o) => !o && setAdding(false)} purpose="form" width={440}>
+      <Dialog isOpen={adding} onOpenChange={(o) => { if (!o) { setAdding(false); setDialogError(null); } }} purpose="form" width={440}>
         <DialogHeader title="Add an agent" />
         <VStack gap={4}>
+          <ErrorBanner title="Couldn’t add the agent" error={dialogError} />
           <TextInput
             label="Agent ID"
             value={newId}
             onChange={setNewId}
             description="The agent's Nebartva ID, for example felix."
-            status={newId && !AGENT_ID.test(newId) ? { type: 'error', message: 'Use lowercase letters, digits, dots, dashes or underscores.' } : undefined}
+            status={newId && !AGENT_ID.test(newId) ? { type: 'error', message: 'Use up to 128 letters, digits, dots, dashes, underscores or colons. Add profiles separately.' } : undefined}
             onEnter={() => AGENT_ID.test(newId) && void add()}
           />
           <HStack gap={2} hAlign="end">
-            <Button variant="secondary" label="Cancel" onClick={() => setAdding(false)} />
+            <Button variant="secondary" label="Cancel" onClick={() => { setAdding(false); setDialogError(null); }} />
             <Button variant="primary" label="Add agent" isLoading={saving} isDisabled={!AGENT_ID.test(newId)} onClick={() => void add()} />
           </HStack>
         </VStack>
       </Dialog>
 
-      <Dialog isOpen={profileFor !== null} onOpenChange={(o) => !o && setProfileFor(null)} purpose="form" width={440}>
+      <Dialog isOpen={profileFor !== null} onOpenChange={(o) => { if (!o) { setProfileFor(null); setDialogError(null); } }} purpose="form" width={440}>
         <DialogHeader title={profileFor ? 'Add a profile to ' + profileFor : 'Add a profile'} />
         <VStack gap={4}>
+          <ErrorBanner title="Couldn’t add the profile" error={dialogError} />
           <TextInput
             label="Profile name"
             value={newProfile}
@@ -213,7 +228,7 @@ export function Agents() {
             onEnter={() => profileFor && PROFILE.test(newProfile) && void addProfile(profileFor)}
           />
           <HStack gap={2} hAlign="end">
-            <Button variant="secondary" label="Cancel" onClick={() => setProfileFor(null)} />
+            <Button variant="secondary" label="Cancel" onClick={() => { setProfileFor(null); setDialogError(null); }} />
             <Button
               variant="primary"
               label="Add profile"
@@ -225,18 +240,19 @@ export function Agents() {
         </VStack>
       </Dialog>
 
-      <Dialog isOpen={removing !== null} onOpenChange={(o) => !o && setRemoving(null)} purpose="required" width={440}>
+      <Dialog isOpen={removing !== null} onOpenChange={(o) => { if (!o) { setRemoving(null); setDialogError(null); } }} purpose="required" width={440}>
         {removing && (
           <>
             <DialogHeader title={`Remove ${removing.id}?`} />
             <VStack gap={4}>
+              <ErrorBanner title="Couldn’t remove the agent" error={dialogError} />
               <Text type="body">
                 Its {removing.assigned.length} assignments are deleted and it stops getting skills. If it connects again it comes back with
                 none.
               </Text>
               <HStack gap={2} hAlign="end">
-                <Button variant="secondary" label="Cancel" onClick={() => setRemoving(null)} />
-                <Button variant="primary" label="Remove agent" isLoading={saving} onClick={() => void remove(removing)} />
+                <Button variant="secondary" label="Cancel" onClick={() => { setRemoving(null); setDialogError(null); }} />
+                <Button variant="destructive" label="Remove agent" isLoading={saving} onClick={() => void remove(removing)} />
               </HStack>
             </VStack>
           </>

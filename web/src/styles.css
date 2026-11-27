@@ -136,3 +136,14 @@
 .activity-detail { color: #52525b; font-size: .8125rem; margin-top: 2px; overflow-wrap: anywhere; }
 .activity-detail code { font-size: .75rem; color: #3f3f46; margin-inline-end: 6px; }
 .linked-row { box-shadow: inset 3px 0 0 #2459aa; padding-inline-start: 8px; margin-inline-start: -8px; }
+
+/* Phone card layout shared by Sources, Agents and Assignments. */
+.card-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.card-row { padding: 12px 0; border-bottom: 1px solid #e4e4e7; display: grid; gap: 6px; min-width: 0; }
+.card-title { min-width: 0; overflow-wrap: anywhere; }
+.card-inline { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; color: #3f3f46; font-size: .875rem; }
+.card-line { display: grid; grid-template-columns: 7.5rem 1fr; gap: 8px; font-size: .875rem; align-items: baseline; }
+.card-label { color: #71717a; font-size: .8125rem; }
+.card-actions { padding-top: 2px; }
+.assign-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 6px 12px; }
+.assign-grid label { overflow-wrap: anywhere; }
