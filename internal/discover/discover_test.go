@@ -94,6 +94,9 @@ func TestScanIsolatesBrokenSkills(t *testing.T) {
 	write(t, root, "intkey/SKILL.md", "---\nname: intkey\ndescription: d\nmetadata:\n  1: one\n---\n")
 	write(t, root, "alias/SKILL.md", "---\nname: alias\ndescription: &d text\nsummary: *d\n---\n")
 	write(t, root, "latin1/SKILL.md", "---\nname: latin1\ndescription: caf\xe9\n---\n")
+	// poster-image's break (yaml-test-suite QB6E): yaml.v3 parses it, a
+	// YAML 1.2 parser (what agents use) does not.
+	write(t, root, "wrapped/SKILL.md", "---\nname: wrapped\ndescription: \"Starts here and\nwraps here.\"\n---\n")
 	// Root (as in CI) reads mode-0 files, so only test that unprivileged.
 	canDeny := os.Geteuid() != 0
 	if canDeny {
@@ -119,6 +122,7 @@ func TestScanIsolatesBrokenSkills(t *testing.T) {
 		"intkey":  "is not a string",
 		"alias":   "uses a YAML alias",
 		"latin1":  "not valid UTF-8",
+		"wrapped": "not valid YAML 1.2",
 	}
 	if canDeny {
 		want["unreadable"] = "secret.md is unreadable"

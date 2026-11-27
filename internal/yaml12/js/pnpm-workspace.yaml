@@ -1,0 +1,3 @@
+# esbuild needs its platform binary to bundle entry.js.
+allowBuilds:
+  esbuild: true

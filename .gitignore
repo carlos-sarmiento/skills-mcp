@@ -5,3 +5,4 @@
 *.test
 *.out
 /.ci/
+/internal/yaml12/js/node_modules/

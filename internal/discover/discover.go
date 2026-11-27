@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/carlos-sarmiento/skills-mcp/internal/store"
+	"github.com/carlos-sarmiento/skills-mcp/internal/yaml12"
 	"gopkg.in/yaml.v3"
 )
 
@@ -277,7 +278,8 @@ func looseName(raw []byte) string {
 }
 
 // CheckFrontMatter reports front matter that agent clients cannot take as
-// served. skills/list carries the front matter as JSON and clients compare
+// served: first anything that is not valid YAML 1.2 (agents use a YAML 1.2
+// parser, yaml.v3 is laxer), then values that change shape. skills/list carries the front matter as JSON and clients compare
 // it with SKILL.md parsed by their own YAML reader, so every value must
 // survive that round trip unchanged: string keys only, no YAML timestamps
 // (they arrive as strings in one parser and dates in another), no NaN or
@@ -290,6 +292,23 @@ func CheckFrontMatter(raw []byte) []string {
 	var node yaml.Node
 	if err := yaml.Unmarshal(m[1], &node); err != nil {
 		return nil // reported by ParseFrontMatter
+	}
+	// yaml.v3 accepts some documents YAML 1.2 forbids (yaml-test-suite QB6E,
+	// the poster-image break). Agents parse with a YAML 1.2 parser and skip
+	// the skill, so hold it back here with the same parser's reasons.
+	problems, err := yaml12.Check(string(m[1]))
+	if err != nil {
+		return []string{"front matter could not be checked as YAML 1.2: " + err.Error()}
+	}
+	if len(problems) > 0 {
+		out := make([]string, 0, len(problems))
+		for _, p := range problems {
+			if len(out) >= MaxProblems {
+				break
+			}
+			out = append(out, "front matter is not valid YAML 1.2: "+p)
+		}
+		return out
 	}
 	var out []string
 	if len(node.Content) == 0 || node.Content[0].Kind != yaml.MappingNode {
