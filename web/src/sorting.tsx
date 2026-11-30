@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { HStack } from '@astryxdesign/core/Layout';
 import { Selector } from '@astryxdesign/core/Selector';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
@@ -39,13 +39,25 @@ export function useSortedRows<T extends Record<string, unknown>>(
   comparators: Comparators<T>,
   defaultSort: TableSortState = [],
 ): { rows: T[]; columns: TableColumn<T>[]; plugin: TablePlugin<T>; sort: TableSortState; setSort: (s: TableSortState) => void } {
-  const st = useTableSortableState<T>({ data: rows, defaultSort, comparators, allowUnsortedState: true });
+  // Sort state is held here so an entry whose column has gone (an agent
+  // removed while Assignments is sorted by its column) is dropped: the table
+  // and the phone Sort by control fall back to the default order instead of
+  // keeping a choice that no longer exists.
+  const [chosen, setChosen] = useState<TableSortState>(defaultSort);
+  const sort = useMemo(() => liveSort(chosen, comparators), [chosen, comparators]);
+  const st = useTableSortableState<T>({ data: rows, sort, onSortChange: setChosen, comparators, allowUnsortedState: true });
   const plugin = useTableSortable<T>(st.sortConfig);
   const sortableColumns = useMemo(
     () => columns.map((c) => (String(c.key) in comparators ? { ...c, sortable: true } : c)),
     [columns, comparators],
   );
-  return { rows: st.sortedData, columns: sortableColumns, plugin, sort: st.sort, setSort: st.sortConfig.onSortChange };
+  return { rows: st.sortedData, columns: sortableColumns, plugin, sort, setSort: setChosen };
+}
+
+// liveSort keeps only the sort entries whose column can still be sorted.
+export function liveSort<T>(sort: TableSortState, comparators: Comparators<T>): TableSortState {
+  const kept = sort.filter((e) => e.sortKey in comparators);
+  return kept.length === sort.length ? sort : kept;
 }
 
 // SortControl is the phone-width stand-in for clickable headers: pick the

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { Sources, sourceComparators } from './screens/Sources';
 import { Agents, agentComparators } from './screens/Agents';
 import { Assignments, skillComparators } from './screens/Assignments';
-import { byTime } from './sorting';
+import { byTime, liveSort } from './sorting';
 import { loadSession, type Matrix } from './api';
 import { mockFetch } from './test/fetch';
 
@@ -34,6 +34,42 @@ describe('every table is sortable', () => {
     expect(Object.keys(agentComparators).sort()).toEqual(['assigned', 'id', 'last_seen_at', 'served']);
     const m: Matrix = { agents: ['felix', 'adrianne@doc-review'], skills: [], cells: {} };
     expect(Object.keys(skillComparators(m)).sort()).toEqual(['agent:adrianne@doc-review', 'agent:felix', 'category', 'name', 'source', 'tags']);
+  });
+
+  it('drops a sort on a column that no longer exists', () => {
+    const before: Matrix = { agents: ['felix', 'oli'], skills: [], cells: {} };
+    const after: Matrix = { agents: ['felix'], skills: [], cells: {} };
+    const sort = [{ sortKey: 'agent:oli', direction: 'descending' as const }];
+    expect(liveSort(sort, skillComparators(before))).toBe(sort);
+    expect(liveSort(sort, skillComparators(after))).toEqual([]);
+  });
+
+  it('resets the phone Sort by choice when its agent is removed', async () => {
+    const skill = (key: string) => ({ key, source: 'kit', name: key, description: '', category: '', tags: null, serving: true, status: 'serving' });
+    let agents = ['felix', 'oli'];
+    mockFetch({
+      'GET /api/session': () => ({ json: { subject: 's', name: 'C', csrf: 'tok' } }),
+      'GET /api/matrix': () => ({ json: { agents, skills: [skill('kit/a'), skill('kit/b')], cells: { oli: ['kit/b'] } } }),
+      'POST /api/agents/felix/assign': () => ({ status: 204 }),
+    });
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes('max-width'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
+    try {
+      await loadSession();
+      window.location.hash = '#/assignments';
+      render(<Theme theme={neutralTheme} mode="light"><Assignments onOpenSkill={() => undefined} /></Theme>);
+      await screen.findByText('kit/a');
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Sort by' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Ticked for oli' }));
+      expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveTextContent('Ticked for oli');
+      agents = ['felix'];
+      // Ticking a box reloads the matrix; any change that reloads it works.
+      await userEvent.click(screen.getAllByRole('checkbox', { name: 'felix' })[0]);
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Sort by' })).toHaveTextContent('Default order'));
+      expect(screen.queryByRole('checkbox', { name: 'oli' })).toBeNull();
+    } finally {
+      window.matchMedia = mm;
+    }
   });
 
   it('sorts missing times as the oldest', () => {
