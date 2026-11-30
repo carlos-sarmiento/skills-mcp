@@ -16,8 +16,26 @@ import { orderAgents, pillColor, prettyLabel, splitAgent } from '../format';
 import { ErrorBanner } from '../components/ErrorBanner';
 import type { ReaderTarget } from '../components/SkillReader';
 import { useNarrow } from '../media';
+import { byFlag, byText, SortControl, sortOptions, useSortedRows, type Comparators } from '../sorting';
 
 type Row = MatrixSkill & Record<string, unknown>;
+
+// skillComparators sort every Assignments column: the skill's own fields, and
+// each agent or profile column by whether the skill is ticked for it
+// (descending puts ticked skills first). Default order is sortSkills.
+export function skillComparators(m: Matrix | null): Comparators<Row> {
+  const out: Comparators<Row> = {
+    name: byText((s) => s.name),
+    source: byText((s) => s.source),
+    category: byText((s) => s.category ?? ''),
+    tags: byText((s) => (s.tags ?? []).join(', ')),
+  };
+  for (const agent of m?.agents ?? []) {
+    const ticked = new Set(m!.cells[agent] ?? []);
+    out['agent:' + agent] = byFlag((s) => ticked.has(s.key));
+  }
+  return out;
+}
 
 // toggled returns the matrix with one cell flipped, for an optimistic update.
 export function toggled(m: Matrix, agent: string, key: string, on: boolean): Matrix {
@@ -195,6 +213,8 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matrix, pending, narrow]);
+  const comparators = useMemo(() => skillComparators(matrix), [matrix]);
+  const sorted = useSortedRows(rows, columns, comparators);
 
   return (
     <VStack gap={4}>
@@ -232,8 +252,14 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
             <EmptyState title="No skills" description={filters.length > 0 ? 'No skill matches these filters.' : 'Add a source to find skills.'} />
           ) : (
             narrow ? (
+              <VStack gap={3}>
+              <SortControl
+                options={sortOptions(columns, comparators, Object.fromEntries(matrix.agents.map((a) => ['agent:' + a, 'Ticked for ' + a])))}
+                sort={sorted.sort}
+                onSortChange={sorted.setSort}
+              />
               <ul className="card-list" aria-label="Skills">
-                {rows.map((s) => (
+                {sorted.rows.map((s) => (
                   <li key={s.key} className="card-row">
                     <div className="card-title">{columns[0].renderCell!(s)}</div>
                     <div className="card-inline">
@@ -259,8 +285,9 @@ export function Assignments({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) =>
                   </li>
                 ))}
               </ul>
+              </VStack>
             ) : (
-              <Table data={rows} columns={columns} idKey="key" density="compact" dividers="rows" hasHover />
+              <Table data={sorted.rows} columns={sorted.columns} plugins={{ sort: sorted.plugin }} idKey="key" density="compact" dividers="rows" hasHover />
             )
           )}
         </>

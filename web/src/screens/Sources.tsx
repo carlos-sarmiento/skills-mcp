@@ -20,8 +20,20 @@ import { SourceForm } from './SourceForm';
 import { clearHashParams, useHashParams } from '../routing';
 import { useNarrow } from '../media';
 import { CardList } from '../components/CardList';
+import { byNumber, byText, byTime, SortControl, sortOptions, useSortedRows, type Comparators } from '../sorting';
 
 type Row = Source & Record<string, unknown>;
+
+// sourceComparators sort every Sources column except Actions. Status sorts by
+// its label; Version by the served commit's date (nothing served sorts oldest).
+export const sourceComparators: Comparators<Row> = {
+  id: byText((s) => s.id),
+  kind: byText((s) => (s.kind === 'github' ? 'GitHub' : 'Internal')),
+  status: byText((s) => statusInfo[s.status]?.label ?? s.status),
+  skills: byNumber((s) => s.skills.length),
+  commit_at: byTime((s) => (s.serving_sha ? s.commit_at : '')),
+  last_poll_at: byTime((s) => s.last_poll_at),
+};
 
 export function flaggedCount(s: Source): number {
   return s.scan?.results.filter((r) => r.verdict === 'flagged').length ?? 0;
@@ -183,6 +195,7 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [busy],
   );
+  const sorted = useSortedRows((sources ?? []) as Row[], columns, sourceComparators);
 
   return (
     <VStack gap={4}>
@@ -212,9 +225,12 @@ export function Sources({ onOpenSkill }: { onOpenSkill: (t: ReaderTarget) => voi
         <EmptyState title="No sources yet" description="Add a repository that has folders with a SKILL.md file." />
       )}
       {sources && sources.length > 0 && (narrow ? (
-        <CardList label="Sources" rows={sources as Row[]} columns={columns} rowKey={(x) => x.id} inline={['kind', 'status']} />
+        <VStack gap={3}>
+          <SortControl options={sortOptions(columns, sourceComparators)} sort={sorted.sort} onSortChange={sorted.setSort} />
+          <CardList label="Sources" rows={sorted.rows} columns={columns} rowKey={(x) => x.id} inline={['kind', 'status']} />
+        </VStack>
       ) : (
-        <Table data={sources as Row[]} columns={columns} idKey="id" density="compact" dividers="rows" verticalAlign="top" />
+        <Table data={sorted.rows} columns={sorted.columns} plugins={{ sort: sorted.plugin }} idKey="id" density="compact" dividers="rows" verticalAlign="top" />
       ))}
 
       <SourceForm

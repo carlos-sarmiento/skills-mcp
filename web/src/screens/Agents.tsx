@@ -14,6 +14,7 @@ import { ErrorBanner } from '../components/ErrorBanner';
 import { clearHashParams, useHashParams } from '../routing';
 import { useNarrow } from '../media';
 import { CardList } from '../components/CardList';
+import { byNumber, byText, byTime, SortControl, sortOptions, useSortedRows, type Comparators } from '../sorting';
 
 type Row = Agent & Record<string, unknown>;
 
@@ -23,6 +24,15 @@ type Row = Agent & Record<string, unknown>;
 export const AGENT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 // Ilekun profile names.
 export const PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+// agentComparators sort every Agents column except Actions. Default order
+// (no sort) is each agent followed by its profiles.
+export const agentComparators: Comparators<Row> = {
+  id: byText((a) => a.id),
+  assigned: byNumber((a) => a.assigned.length),
+  served: byNumber((a) => a.served.length),
+  last_seen_at: byTime((a) => a.last_seen_at),
+};
 
 // sortedAgents lists each agent followed by its profiles.
 export function sortedAgents(agents: Agent[]): Agent[] {
@@ -173,6 +183,8 @@ export function Agents() {
     ],
     [highlight],
   );
+  const baseRows = useMemo(() => (agents ? (sortedAgents(agents) as Row[]) : []), [agents]);
+  const sorted = useSortedRows(baseRows, columns, agentComparators);
 
   return (
     <VStack gap={4}>
@@ -191,9 +203,12 @@ export function Agents() {
       {!agents && !error && <Spinner label="Loading agents" />}
       {agents && agents.length === 0 && <EmptyState title="No agents yet" description="No agent has connected and none was added." />}
       {agents && agents.length > 0 && (narrow ? (
-        <CardList label="Agents" rows={sortedAgents(agents) as Row[]} columns={columns} rowKey={(a) => a.id} />
+        <VStack gap={3}>
+          <SortControl options={sortOptions(columns, agentComparators)} sort={sorted.sort} onSortChange={sorted.setSort} />
+          <CardList label="Agents" rows={sorted.rows} columns={columns} rowKey={(a) => a.id} />
+        </VStack>
       ) : (
-        <Table data={sortedAgents(agents) as Row[]} columns={columns} idKey="id" density="compact" dividers="rows" />
+        <Table data={sorted.rows} columns={sorted.columns} plugins={{ sort: sorted.plugin }} idKey="id" density="compact" dividers="rows" />
       ))}
 
       <Dialog isOpen={adding} onOpenChange={(o) => { if (!o) { setAdding(false); setDialogError(null); } }} purpose="form" width={440}>
