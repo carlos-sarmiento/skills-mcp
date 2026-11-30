@@ -151,4 +151,25 @@ describe('status page', () => {
     );
     expect(got.map((i) => i.id)).toEqual(['src-flag-gh', 'src-late-late', 'agent-short-oli', 'agent-quiet-viola']);
   });
+  it('counts an agent as connected when any of its profiles connected', () => {
+    const got = attention(
+      [],
+      [
+        agent({ id: 'adrianne', last_seen_at: '2026-11-10T00:00:00Z' }),
+        agent({ id: 'adrianne@doc-review', last_seen_at: '2026-11-19T16:00:00Z' }),
+        agent({ id: 'adrianne@twitter', last_seen_at: '2026-11-01T00:00:00Z' }),
+      ],
+      now,
+    );
+    expect(got).toEqual([]);
+  });
+  it('flags an agent only when it and all its profiles are quiet, using the latest connection', () => {
+    const got = attention(
+      [],
+      [agent({ id: 'viola', last_seen_at: '' }), agent({ id: 'viola@x', last_seen_at: '2026-11-12T00:00:00Z' })],
+      now,
+    );
+    expect(got.map((i) => i.id)).toEqual(['agent-quiet-viola']);
+    expect(got[0].title).toBe('viola has not connected for ' + relativeTime('2026-11-12T00:00:00Z', now).replace(' ago', ''));
+  });
 });

@@ -38,13 +38,23 @@ export function attention(sources: Source[], agents: Agent[], now: Date = new Da
       if (late) out.push({ id: 'src-late-' + s.id, tone: 'warning', title: s.id + ' has not been checked lately', detail: 'Last checked ' + relativeTime(s.last_poll_at, now) + '.', href: sourceHref(s.id) });
     }
   }
+  // An agent is connected when it or any of its profiles is: a profile
+  // that sits unused for days is normal and is never an alert on its own.
+  const lastSeen = new Map<string, number>();
+  for (const a of agents) {
+    if (isNever(a.last_seen_at)) continue;
+    const base = splitAgent(a.id).agent;
+    const t = new Date(a.last_seen_at).getTime();
+    if (t > (lastSeen.get(base) ?? -Infinity)) lastSeen.set(base, t);
+  }
   for (const a of agents) {
     if (a.served.length < a.assigned.length) {
       out.push({ id: 'agent-short-' + a.id, tone: 'warning', title: a.id + ' gets ' + a.served.length + ' of ' + a.assigned.length + ' skills', detail: 'See which assigned skills are unavailable and inspect their sources.', href: agentHref(a.id) });
     }
-    const quiet = !splitAgent(a.id).profile && a.assigned.length > 0 && (isNever(a.last_seen_at) || now.getTime() - new Date(a.last_seen_at).getTime() > 3 * DAY);
+    const seen = lastSeen.get(a.id);
+    const quiet = !splitAgent(a.id).profile && a.assigned.length > 0 && (seen === undefined || now.getTime() - seen > 3 * DAY);
     if (quiet) {
-      out.push({ id: 'agent-quiet-' + a.id, tone: 'warning', title: a.id + ' has not connected ' + (isNever(a.last_seen_at) ? 'yet' : 'for ' + relativeTime(a.last_seen_at, now).replace(' ago', '')), detail: 'It has skills assigned but has not fetched them recently.', href: agentHref(a.id) });
+      out.push({ id: 'agent-quiet-' + a.id, tone: 'warning', title: a.id + ' has not connected ' + (seen === undefined ? 'yet' : 'for ' + relativeTime(new Date(seen).toISOString(), now).replace(' ago', '')), detail: 'It has skills assigned but has not fetched them recently.', href: agentHref(a.id) });
     }
   }
   return out.sort((x, y) => (x.tone === y.tone ? 0 : x.tone === 'error' ? -1 : 1));
