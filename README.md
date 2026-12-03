@@ -43,6 +43,14 @@ One YAML file, rendered by Kalip from a configuration repository, with a SOPS
 overlay for secrets. Unknown keys
 and missing values stop startup.
 
+Browser requests are trusted by their socket peer alone: it must be one of
+`browser.trusted_proxy_ips` (exact addresses, no zone IDs or CIDRs). The
+request Host is never checked, because the reverse proxy has already routed on it.
+`public_origin` must be the browser's serialization of the origin (lowercase,
+no default port); startup names the exact spelling to use. `browser.host` no
+longer admits requests and is kept so deployed configuration still loads; it
+must name `public_origin`'s host.
+
 ```yaml
 skills_mcp:
   listen: 0.0.0.0:8080

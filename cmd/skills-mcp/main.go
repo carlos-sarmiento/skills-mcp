@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -108,17 +107,13 @@ func run(configPath string, log *slog.Logger) error {
 	}, version)
 	adminHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return adminSrv }, &mcp.StreamableHTTPOptions{Logger: log, DisableLocalhostProtection: true})
 
-	var proxies []netip.Addr
-	for _, ip := range cfg.Browser.TrustedProxyIPs {
-		proxies = append(proxies, netip.MustParseAddr(ip).Unmap())
-	}
 	ui, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return err
 	}
 	browser := &webapi.API{Admin: svc, UI: ui, Log: log, Gate: &webapi.Gate{
-		Host: cfg.Browser.Host, Issuer: cfg.Browser.Issuer, Origin: strings.TrimRight(cfg.PublicOrigin, "/"),
-		Proxies: proxies, AllowedGroups: cfg.Browser.AllowedGroups, CSRFKey: csrfKey,
+		Issuer: cfg.Browser.Issuer, Origin: cfg.CanonicalOrigin(),
+		Proxies: cfg.TrustedProxies(), AllowedGroups: cfg.Browser.AllowedGroups, CSRFKey: csrfKey,
 	}}
 
 	mux := http.NewServeMux()

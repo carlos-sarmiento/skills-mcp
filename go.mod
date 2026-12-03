@@ -6,6 +6,7 @@ require (
 	github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.3.0
 	github.com/dop251/goja v0.0.0-20261125210501-5e92a7e24d0c
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	golang.org/x/net v0.61.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.62.0
 )

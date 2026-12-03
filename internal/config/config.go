@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/carlos-sarmiento/nebartva/go/nebartvaresource"
+	"github.com/carlos-sarmiento/skills-mcp/internal/origin"
 	"gopkg.in/yaml.v3"
 )
 
@@ -42,6 +43,12 @@ type Config struct {
 	Scan          Scan                     `yaml:"scan"`
 	Herald        Herald                   `yaml:"herald"`
 	Nebartva      *nebartvaresource.Config `yaml:"nebartva"`
+
+	// proxies and origin are the validated forms of the fields above, filled by
+	// validate() and read through TrustedProxies and CanonicalOrigin. They are
+	// unexported so no YAML key can reach them.
+	proxies []netip.Addr
+	origin  string
 }
 
 // Poll intervals per source kind (internal 5m, GitHub 6h).
@@ -52,6 +59,11 @@ type Poll struct {
 
 // Browser is the forward-auth gateway browser contract.
 type Browser struct {
+	// Host is retained for compatibility with deployed configuration and is still
+	// validated: it must name the host public_origin carries. It no longer accepts
+	// or refuses a request: behind the reverse proxy the trusted proxy socket peer is the
+	// whole trust boundary, and a Host comparison only adds aliases, internal
+	// names and ports as failure modes without adding any trust.
 	Host            string   `yaml:"host"`
 	Issuer          string   `yaml:"issuer"`
 	TrustedProxyIPs []string `yaml:"trusted_proxy_ips"`
@@ -127,8 +139,17 @@ func (c *Config) validate() error {
 	req("listen", c.Listen)
 	req("data_dir", c.DataDir)
 	req("cache_dir", c.CacheDir)
-	if _, err := httpsOrigin(c.PublicOrigin); err != nil {
-		errs = append(errs, fmt.Errorf("public_origin: %w", err))
+	// public_origin is compared byte-for-byte with the Origin header a browser or
+	// MCP client sends, so startup accepts only the one spelling a browser emits
+	// and stores it in that serialization (slashless). The configured value is
+	// never echoed back: it can be a pasted URL holding credentials, and startup
+	// errors reach the container logs.
+	canonical, cerr := origin.Canonical(c.PublicOrigin)
+	if cerr != nil {
+		errs = append(errs, cerr)
+	} else {
+		c.origin = canonical
+		c.PublicOrigin = canonical
 	}
 	if k, err := base64.StdEncoding.DecodeString(c.TokenKey); err != nil || len(k) != 32 {
 		errs = append(errs, errors.New("token_key must be base64 of exactly 32 bytes"))
@@ -150,16 +171,33 @@ func (c *Config) validate() error {
 	if c.Poll.GitHub.Duration < time.Minute {
 		errs = append(errs, errors.New("poll.github must be at least 1m"))
 	}
-	req("browser.host", c.Browser.Host)
-	req("browser.issuer", c.Browser.Issuer)
 	if len(c.Browser.TrustedProxyIPs) == 0 {
 		errs = append(errs, errors.New("browser.trusted_proxy_ips is required"))
 	}
 	for _, ip := range c.Browser.TrustedProxyIPs {
-		if _, err := netip.ParseAddr(ip); err != nil {
-			errs = append(errs, fmt.Errorf("browser.trusted_proxy_ips: %q is not an IP address", ip))
+		// A zoned entry is refused before Unmap, which would drop the zone and
+		// leave an entry that silently never matches a peer; a zoneless
+		// IPv4-mapped entry is accepted and stored unmapped.
+		addr, err := origin.TrustedProxy(ip)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		c.proxies = append(c.proxies, addr)
+	}
+	// browser.host no longer admits a request, but it stays required and is
+	// validated against public_origin's host in the same browser serialization,
+	// so both keys name one host and no typo hides behind an unused field.
+	req("browser.host", c.Browser.Host)
+	if strings.TrimSpace(c.Browser.Host) != "" && c.origin != "" {
+		host, err := origin.CanonicalHost(c.Browser.Host)
+		if err != nil {
+			errs = append(errs, err)
+		} else if host != origin.HostOf(c.origin) {
+			errs = append(errs, errors.New("browser.host: must be the host of public_origin"))
 		}
 	}
+	req("browser.issuer", c.Browser.Issuer)
 	if len(c.Browser.AllowedGroups) == 0 {
 		errs = append(errs, errors.New("browser.allowed_groups must list at least one group"))
 	}
@@ -191,10 +229,12 @@ func httpsURL(s string) bool {
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.RawQuery == "" && u.Fragment == ""
 }
 
-func httpsOrigin(s string) (*url.URL, error) {
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
-		return nil, fmt.Errorf("%q must be an https origin", s)
-	}
-	return u, nil
-}
+// TrustedProxies is the validated browser.trusted_proxy_ips set: exact proxy
+// socket peers, IPv4-mapped entries already unmapped and no zone IDs. Valid
+// configuration always lists at least one; an empty list admits nobody.
+func (c *Config) TrustedProxies() []netip.Addr { return c.proxies }
+
+// CanonicalOrigin is public_origin in the one serialization a browser sends:
+// lowercase host, no default :443, no trailing slash. It is the only value an
+// Origin header is ever compared against, byte-for-byte.
+func (c *Config) CanonicalOrigin() string { return c.origin }

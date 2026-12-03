@@ -39,7 +39,6 @@ const AgentIssuer = "nebartva"
 
 // Gate checks the gateway identity of browser requests.
 type Gate struct {
-	Host          string
 	Issuer        string
 	Origin        string
 	Proxies       []netip.Addr
@@ -115,7 +114,14 @@ func displayName(h http.Header) string {
 // broken gateway contract, 403 for a user in no allowed group).
 func (g *Gate) Check(r *http.Request) (Human, int) {
 	ap, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil || !slices.Contains(g.Proxies, ap.Addr().Unmap()) || !strings.EqualFold(r.Host, g.Host) {
+	if err != nil || ap.Addr().Zone() != "" {
+		return Human{}, http.StatusUnauthorized
+	}
+	// Trust is the exact proxy socket peer, never the Host header: the service is
+	// reachable only through the reverse proxy, so a Host comparison adds aliases, internal
+	// names and ports as failure modes without adding any trust. A zoned peer is
+	// refused before Unmap, which would drop the zone.
+	if !slices.Contains(g.Proxies, ap.Addr().Unmap()) {
 		return Human{}, http.StatusUnauthorized
 	}
 	for _, n := range machineCredentialHeaders {

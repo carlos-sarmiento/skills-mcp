@@ -28,7 +28,7 @@ func testStore(t *testing.T) *store.Store {
 }
 
 func gate() *Gate {
-	return &Gate{Host: "skills.example.com", Issuer: "https://id.example", Origin: "https://skills.example.com",
+	return &Gate{Issuer: "https://id.example", Origin: "https://skills.example.com",
 		Proxies: []netip.Addr{netip.MustParseAddr("192.0.2.11")}, AllowedGroups: []string{"admins"}, CSRFKey: make([]byte, 32)}
 }
 
@@ -57,25 +57,44 @@ func TestGateCheck(t *testing.T) {
 		mut  func(*http.Request)
 		want int
 	}{
-		"untrusted peer":   {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1" }, 401},
-		"wrong host":       {func(r *http.Request) { r.Host = "evil.example" }, 401},
-		"agent, oidc iss":  {func(r *http.Request) { r.Header.Set("Remote-Kind", "agent") }, 401},
-		"human, agent iss": {func(r *http.Request) { r.Header.Set("Remote-Issuer", AgentIssuer) }, 401},
-		"service kind":     {func(r *http.Request) { r.Header.Set("Remote-Kind", "service") }, 401},
-		"wrong issuer":     {func(r *http.Request) { r.Header.Set("Remote-Issuer", "https://other") }, 401},
-		"no session":       {func(r *http.Request) { r.Header.Del("Remote-Session") }, 401},
-		"bearer present":   {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 401},
-		"attestation":      {func(r *http.Request) { r.Header.Set("Nebartva-Request", "x") }, 401},
-		"missing groups":   {func(r *http.Request) { r.Header.Del("Remote-Groups") }, 401},
-		"dup groups":       {func(r *http.Request) { r.Header.Add("Remote-Groups", "admins") }, 401},
-		"empty group item": {func(r *http.Request) { r.Header.Set("Remote-Groups", "admins,") }, 401},
-		"no allowed group": {func(r *http.Request) { r.Header.Set("Remote-Groups", "staff") }, 403},
-		"empty groups":     {func(r *http.Request) { r.Header.Set("Remote-Groups", "") }, 403},
+		"untrusted peer":    {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1" }, 401},
+		"zoned mapped peer": {func(r *http.Request) { r.RemoteAddr = "[::ffff:192.0.2.11%eth0]:1" }, 401},
+		"forwarded for":     {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1"; r.Header.Set("X-Forwarded-For", "192.0.2.11") }, 401},
+		"agent, oidc iss":   {func(r *http.Request) { r.Header.Set("Remote-Kind", "agent") }, 401},
+		"human, agent iss":  {func(r *http.Request) { r.Header.Set("Remote-Issuer", AgentIssuer) }, 401},
+		"service kind":      {func(r *http.Request) { r.Header.Set("Remote-Kind", "service") }, 401},
+		"wrong issuer":      {func(r *http.Request) { r.Header.Set("Remote-Issuer", "https://other") }, 401},
+		"no session":        {func(r *http.Request) { r.Header.Del("Remote-Session") }, 401},
+		"bearer present":    {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 401},
+		"attestation":       {func(r *http.Request) { r.Header.Set("Nebartva-Request", "x") }, 401},
+		"missing groups":    {func(r *http.Request) { r.Header.Del("Remote-Groups") }, 401},
+		"dup groups":        {func(r *http.Request) { r.Header.Add("Remote-Groups", "admins") }, 401},
+		"empty group item":  {func(r *http.Request) { r.Header.Set("Remote-Groups", "admins,") }, 401},
+		"no allowed group":  {func(r *http.Request) { r.Header.Set("Remote-Groups", "staff") }, 403},
+		"empty groups":      {func(r *http.Request) { r.Header.Set("Remote-Groups", "") }, 403},
 	}
 	for name, c := range cases {
 		if _, st := g.Check(req("GET", "/", c.mut)); st != c.want {
 			t.Errorf("%s: status %d want %d", name, st, c.want)
 		}
+	}
+}
+
+// Behind the reverse proxy the proxy's socket peer is the trust boundary, not the Host
+//: the reverse proxy has already routed on Host, so an alias, an
+// internal name, a port or a different case from the proxy is the same human.
+func TestGateTrustsThePeerWhateverTheHost(t *testing.T) {
+	g := gate()
+	for _, host := range []string{"skills.example.com", "SKILLS.example.com", "skills.example.com:443", "skills-mcp:8080", "192.0.2.17", "evil.example", ""} {
+		if h, st := g.Check(req("GET", "/", func(r *http.Request) { r.Host = host })); st != 0 || h.Principal() != "human:carlos-sub" {
+			t.Errorf("host %q from the proxy: status %d", host, st)
+		}
+		if _, st := g.Check(req("GET", "/", func(r *http.Request) { r.Host = host; r.RemoteAddr = "192.0.2.19:1" })); st != 401 {
+			t.Errorf("host %q from another peer: status %d want 401", host, st)
+		}
+	}
+	if _, st := g.Check(req("GET", "/", func(r *http.Request) { r.RemoteAddr = "[::ffff:192.0.2.11]:1" })); st != 0 {
+		t.Errorf("IPv4-mapped proxy peer: status %d want 0", st)
 	}
 }
 
