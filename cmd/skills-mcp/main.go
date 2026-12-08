@@ -117,14 +117,7 @@ func run(configPath string, log *slog.Logger) error {
 	}}
 
 	mux := http.NewServeMux()
-	mcpMW := func(resolve nr.Resolver) func(http.Handler) http.Handler {
-		return nr.Middleware(authorizer, nr.MiddlewareOptions{Resolve: resolve, RejectOtherCredentials: true, Render: nr.JSONRPCRenderer})
-	}
-	mux.Handle("/mcp", mcpMW(auth.DeliveryRoute)(acceptStreamable(deliv.Handler())))
-	// A profile of an agent ("<agent>@<profile>", Ilekun per_profile
-	// isolation) is its own agent here, sharing servers and sessions.
-	mux.Handle("/mcp/p/{profile}", mcpMW(auth.DeliveryRoute)(acceptStreamable(deliv.HandlerFor(auth.ProfileAgent))))
-	mux.Handle("/mcp/admin", mcpMW(auth.AdminRoute)(acceptStreamable(adminHTTP)))
+	mcpMounts(mux, authorizer, deliv, adminHTTP)
 	nr.RegisterCallbacks(mux, cfg.Nebartva, policy, nil)
 	health := func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {
@@ -164,4 +157,36 @@ func acceptStreamable(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// mcpMounts registers the three MCP surfaces on mux, each behind the
+// Nebartva middleware. Every surface names its own path in the discovery
+// options, so the package's 1.4.0 service-identity refusal covers all three
+// and not only the default /mcp (see auth.DiscoveryOptions).
+//
+// Each surface's streamable handler is built exactly once here. A streamable
+// MCP transport is stateful (it owns the session map that turns an
+// Mcp-Session-Id into a live session), so constructing it per request would
+// hand every request a fresh map: initialize would succeed and the very next
+// call would answer 404 session not found. Only the middleware, which is
+// stateless, varies per request on the profile surface, because its path (and
+// therefore the refusal) depends on the profile the request carries.
+func mcpMounts(mux *http.ServeMux, authorizer *nr.Authorizer, deliv *delivery.Delivery, adminHTTP http.Handler) {
+	middleware := func(resolve nr.Resolver, paths ...string) func(http.Handler) http.Handler {
+		return nr.Middleware(authorizer, nr.MiddlewareOptions{
+			Resolve: resolve, RejectOtherCredentials: true, Render: nr.JSONRPCRenderer,
+			Discovery: auth.DiscoveryOptions(paths...),
+		})
+	}
+	deliveryHandler := acceptStreamable(deliv.Handler())
+	profileHandler := acceptStreamable(deliv.HandlerFor(auth.ProfileAgent))
+	mux.Handle("/mcp", middleware(auth.DeliveryRoute)(deliveryHandler))
+	// A profile of an agent ("<agent>@<profile>", Ilekun per_profile
+	// isolation) is its own agent here, sharing servers and sessions. The
+	// path matches exactly, so the middleware is built per request with the
+	// path this request actually carries.
+	mux.Handle("/mcp/p/{profile}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		middleware(auth.DeliveryRoute, "/mcp/p/"+r.PathValue("profile"))(profileHandler).ServeHTTP(w, r)
+	}))
+	mux.Handle("/mcp/admin", middleware(auth.AdminRoute, "/mcp/admin")(acceptStreamable(adminHTTP)))
 }

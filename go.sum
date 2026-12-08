@@ -1,5 +1,5 @@
-github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.3.0 h1:nKXuUU1Djwy7L+s8ECEU8zvfKe/rN4x9EGp3IaGCYrE=
-github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.3.0/go.mod h1:x9JFXu+LgELPqYRk4aT41r8Z6T8RzYEYsUEZxhJVfcE=
+github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.4.0 h1:MooG1SMl6LzrmB3QgZPcbeEbMCKBPER6yolbtzbu+pQ=
+github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.4.0/go.mod h1:x9JFXu+LgELPqYRk4aT41r8Z6T8RzYEYsUEZxhJVfcE=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/dlclark/regexp2/v2 v2.11.0 h1:z5uRPHav+eTVpoffDSuUP2KPS4f1ONZaPDK73S8HA0w=

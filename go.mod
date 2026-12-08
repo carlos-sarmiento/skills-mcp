@@ -3,7 +3,7 @@ module github.com/carlos-sarmiento/skills-mcp
 go 1.27.4
 
 require (
-	github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.3.0
+	github.com/carlos-sarmiento/nebartva/go/nebartvaresource v1.4.0
 	github.com/dop251/goja v0.0.0-20261125210501-5e92a7e24d0c
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	golang.org/x/net v0.61.0

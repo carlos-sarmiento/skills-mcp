@@ -24,6 +24,20 @@ const (
 // Payload is the payload of both capabilities.
 func Payload() map[string]string { return map[string]string{"resource": ServiceID} }
 
+// DiscoveryOptions names every path of one MCP surface: the package's own
+// defaults plus the surface's own path. From resource package 1.4.0 the
+// package refuses a Nebartva service identity (IsServiceIdentityID, 403
+// service_identity_http_only) on exactly the paths it is told about, so a
+// surface that is not named here would stay open to a service identity while
+// /mcp is closed. Matching is exact, so a surface whose path varies per
+// request (the profile surface) names the request's own path. Paths replaces
+// the defaults rather than extending them, hence the copy of
+// [nr.DefaultDiscoveryPaths]; the routes classify discovery by an explicit
+// [nr.Route.Mode], so naming more paths changes no authorization.
+func DiscoveryOptions(paths ...string) nr.DiscoveryOptions {
+	return nr.DiscoveryOptions{Paths: append(append([]string{}, nr.DefaultDiscoveryPaths...), paths...)}
+}
+
 func capability(t string) *nr.Capability { return &nr.Capability{Type: t, Payload: Payload()} }
 
 // ReadOnlyTools are the admin tools that need only skills-mcp.read.
