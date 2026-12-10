@@ -9,9 +9,9 @@ import (
 )
 
 // Composed agent instructions, browser side (D25). Every
-// route in this file is human-only and limited to browser.instruction_admins:
-// an agent browser session is refused even on a GET, and a person outside the
-// allow list is refused too. The proxy, group and CSRF checks in gate.go run
+// route in this file is human-only and limited to browser.instruction_admin_groups:
+// an agent browser session is refused even on a GET, and a person in none of
+// those groups is refused too. The proxy, group and CSRF checks in gate.go run
 // before any of this.
 
 // notifyChanged tells the delivery layer that these (agent, doc) pairs moved,
@@ -42,7 +42,7 @@ func (a *API) instructionRoute(mux *http.ServeMux, pattern string, fn func(w htt
 			// The message says what is required without confirming anything
 			// about the object the path named.
 			writeError(w, http.StatusForbidden, "instruction_admin_required",
-				"Only an identity listed in browser.instruction_admins can read or edit composed instructions.")
+				"Only a member of browser.instruction_admin_groups can read or edit composed instructions.")
 			return
 		}
 		a.rememberName(r.Context(), hu)

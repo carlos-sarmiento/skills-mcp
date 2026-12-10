@@ -44,39 +44,31 @@ type Gate struct {
 	Proxies       []netip.Addr
 	AllowedGroups []string
 	CSRFKey       []byte
-	// InstructionAdmins is the (issuer, subject) allow list for the composed
-	// instruction routes (D25). It is required by config, so an empty list
-	// here means a caller built a Gate by hand: IsInstructionAdmin admits
-	// nobody in that case.
-	InstructionAdmins []InstructionAdmin
-}
-
-// InstructionAdmin is one gateway identity allowed to edit composed agent
-// instructions (D25).
-type InstructionAdmin struct {
-	Issuer, Subject string
+	// InstructionAdminGroups are the gateway groups allowed on the composed
+	// instruction routes (D25). Access is by group, never by subject
+	//. It is required by config, so an empty list here
+	// means a caller built a Gate by hand: IsInstructionAdmin admits nobody in
+	// that case.
+	InstructionAdminGroups []string
 }
 
 // IsInstructionAdmin reports whether h may use the instruction routes: a
-// person (never an agent browser session, even on a GET) whose issuer and
-// subject are both listed. The comparison is exact and constant-time enough
-// for a short allow list of fixed strings.
+// person (never an agent browser session, even on a GET) who carries at least
+// one of the instruction admin groups. Check has already admitted h through
+// allowed_groups, so this only narrows that set.
 func (g *Gate) IsInstructionAdmin(h Human) bool {
 	if h.Kind != "human" {
 		return false
 	}
-	for _, a := range g.InstructionAdmins {
-		if a.Issuer == h.Issuer && a.Subject == h.Subject {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(h.Groups, func(x string) bool { return slices.Contains(g.InstructionAdminGroups, x) })
 }
 
 // Human is a verified browser user: a person (kind "human") or an agent's
 // read-only browser session (kind "agent").
 type Human struct {
 	Kind, Issuer, Subject, Session, Name string
+	// Groups are the gateway groups the request carried, already validated.
+	Groups []string
 }
 
 // Principal is the audit identity: "human:<sub>" or "agent:<id>".
@@ -172,6 +164,7 @@ func (g *Gate) Check(r *http.Request) (Human, int) {
 		return Human{Kind: kind, Subject: h.Subject}, http.StatusForbidden
 	}
 	h.Name = displayName(r.Header)
+	h.Groups = groups
 	return h, 0
 }
 

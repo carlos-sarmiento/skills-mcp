@@ -53,17 +53,15 @@ Times are RFC 3339 strings; the zero time `0001-01-01T00:00:00Z` means never.
 
 ## Composed instruction routes
 
-Every route in this section is human-only *and* limited to the identities in
-`browser.instruction_admins` (D25). An agent's isolated browser gets 403
-`instruction_admin_required` even on a `GET`, and so does a person in
-`browser.allowed_groups` who is not listed. A write without a valid
-`X-Skills-CSRF` gets 403 `csrf_failed` first, whatever the caller.
+Every route in this section is human-only *and* limited to members of
+`browser.instruction_admin_groups` (D25). Access is by gateway group, never by
+subject. An agent's isolated browser gets 403
+`instruction_admin_required` even on a `GET`, whatever groups it carries, and
+so does a person in `browser.allowed_groups` who is in none of the instruction
+admin groups. A write without a valid `X-Skills-CSRF` gets 403 `csrf_failed`
+first, whatever the caller.
 
-The list is required, startup fails when it is missing or empty, and every
-entry's `issuer` must equal `browser.issuer`: the gate admits a human only when
-the gateway's issuer header equals `browser.issuer`, so an entry naming any
-other issuer could never match a session and would read like access control
-while being dead.
+The list is required, and startup fails when it is missing or empty.
 
 `?limit=` and `?cursor=` page the lists: limit defaults to 50 and caps at 200,
 the cursor is opaque, and `next_cursor` is present while more remains. A bad

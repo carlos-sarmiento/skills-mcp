@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -40,7 +41,7 @@ func req(method, path string, mut func(*http.Request)) *http.Request {
 	r.Header.Set("Remote-Issuer", "https://id.example")
 	r.Header.Set("Remote-User", "carlos-sub")
 	r.Header.Set("Remote-Session", "sess-1")
-	r.Header.Set("Remote-Groups", "admins,staff")
+	r.Header.Set("Remote-Groups", "admins,staff,instruction-admins")
 	r.Header.Set("Remote-Name", "Carlos%20G")
 	if mut != nil {
 		mut(r)
@@ -50,7 +51,8 @@ func req(method, path string, mut func(*http.Request)) *http.Request {
 
 func TestGateCheck(t *testing.T) {
 	g := gate()
-	if h, st := g.Check(req("GET", "/", nil)); st != 0 || h.Principal() != "human:carlos-sub" || h.Name != "Carlos G" {
+	if h, st := g.Check(req("GET", "/", nil)); st != 0 || h.Principal() != "human:carlos-sub" || h.Name != "Carlos G" ||
+		!slices.Equal(h.Groups, []string{"admins", "staff", "instruction-admins"}) {
 		t.Fatalf("good = %+v %d", h, st)
 	}
 	cases := map[string]struct {

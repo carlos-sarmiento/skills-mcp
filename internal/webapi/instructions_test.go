@@ -61,12 +61,20 @@ func first(s string, n int) string {
 	return s[:n]
 }
 
-// adminGate is the gate of a deployment where only carlos-sub may edit composed
-// instructions.
+// adminGate is the gate of a deployment where only members of
+// instruction-admins may edit composed instructions. req() sends that group
+// for carlos-sub; notAdmin strips it.
 func adminGate() *Gate {
 	g := gate()
-	g.InstructionAdmins = []InstructionAdmin{{Issuer: g.Issuer, Subject: "carlos-sub"}}
+	g.InstructionAdminGroups = []string{"instruction-admins"}
 	return g
+}
+
+// notAdmin makes req() a different person who is in allowed_groups but not in
+// the instruction admin group.
+func notAdmin(r *http.Request) {
+	r.Header.Set("Remote-User", "staff-member")
+	r.Header.Set("Remote-Groups", "admins,staff")
 }
 
 // instructionAPI returns a handler over a fresh store, the store itself, and
@@ -139,8 +147,8 @@ func segItem(seg string) map[string]any {
 }
 
 // TestInstructionRoutesAreAdminOnly pins D25 from the outside: an agent browser
-// session is refused even on a GET, a person outside browser.instruction_admins
-// is refused too, and only the listed identity gets through. The group check in
+// session is refused even on a GET, a person outside
+// browser.instruction_admin_groups is refused too, and only a member gets through. The group check in
 // gate.go already passed for all three, so these 403s are the instruction rule
 // and nothing else.
 func TestInstructionRoutesAreAdminOnly(t *testing.T) {
@@ -196,7 +204,7 @@ func TestInstructionRoutesAreAdminOnly(t *testing.T) {
 		w = httptest.NewRecorder()
 		other := tok(g, "human", "staff-member")
 		srv.ServeHTTP(w, req(m, path, func(r *http.Request) {
-			r.Header.Set("Remote-User", "staff-member")
+			notAdmin(r)
 			withWrite(other)(r)
 		}))
 		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "instruction_admin_required") {
@@ -238,7 +246,7 @@ func TestInstructionWritesNeedCSRF(t *testing.T) {
 	w = httptest.NewRecorder()
 	other := tok(g, "human", "staff-member")
 	srv.ServeHTTP(w, req("POST", "/api/segments", func(r *http.Request) {
-		r.Header.Set("Remote-User", "staff-member")
+		notAdmin(r)
 		withWrite(other)(r)
 	}))
 	if !strings.Contains(w.Body.String(), "instruction_admin_required") {
@@ -246,34 +254,31 @@ func TestInstructionWritesNeedCSRF(t *testing.T) {
 	}
 }
 
-// TestGateIsInstructionAdmin checks the allow list itself, including the two
-// ways a same-subject collision could otherwise leak access.
+// TestGateIsInstructionAdmin checks the group rule itself: an empty list
+// admits nobody, an agent session is refused whatever groups it carries, and
+// only a person in one of the listed groups gets through.
 func TestGateIsInstructionAdmin(t *testing.T) {
 	g := gate()
-	if g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub"}) {
-		t.Fatal("an empty allow list admitted someone")
+	carlos := Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Groups: []string{"admins", "instruction-admins"}}
+	if g.IsInstructionAdmin(carlos) {
+		t.Fatal("an empty group list admitted someone")
 	}
-	g.InstructionAdmins = []InstructionAdmin{{Issuer: g.Issuer, Subject: "carlos-sub"}}
-	if !g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub"}) {
-		t.Fatal("the listed identity was refused")
+	g.InstructionAdminGroups = []string{"instruction-admins"}
+	if !g.IsInstructionAdmin(carlos) {
+		t.Fatal("a member of the instruction admin group was refused")
 	}
-	// An agent browser session whose subject equals the admin's own name gets
-	// nothing: the kind is checked first (D25).
-	if g.IsInstructionAdmin(Human{Kind: "agent", Issuer: g.Issuer, Subject: "carlos-sub"}) {
+	// An agent browser session carrying the admin group gets nothing: the kind
+	// is checked first (D25).
+	if g.IsInstructionAdmin(Human{Kind: "agent", Issuer: AgentIssuer, Subject: "felix", Groups: []string{"instruction-admins"}}) {
 		t.Fatal("an agent session was admitted as an instruction admin")
 	}
-	if g.IsInstructionAdmin(Human{Kind: "agent", Issuer: AgentIssuer, Subject: "carlos-sub"}) {
-		t.Fatal("an agent session from the agent issuer was admitted")
+	// allowed_groups alone is not enough.
+	if g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "staff-member", Groups: []string{"admins"}}) {
+		t.Fatal("a person outside the instruction admin group was admitted")
 	}
-	// The issuer must match too, so another gateway asserting the same subject
-	// cannot reach the routes.
-	if g.IsInstructionAdmin(Human{Kind: "human", Issuer: "https://other", Subject: "carlos-sub"}) {
-		t.Fatal("another issuer's claim of the same subject was admitted")
-	}
-	g.InstructionAdmins = append(g.InstructionAdmins, InstructionAdmin{Issuer: g.Issuer, Subject: "ops"})
-	if !g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "ops"}) ||
-		g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "nobody"}) {
-		t.Fatal("the allow list does not behave as a list")
+	g.InstructionAdminGroups = append(g.InstructionAdminGroups, "ops")
+	if !g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "o", Groups: []string{"ops"}}) {
+		t.Fatal("the group list does not behave as a list")
 	}
 }
 

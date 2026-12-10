@@ -42,13 +42,13 @@ export function Instructions({ config, error, retry }: {
   const openReview = useCallback(() => { setTab('review'); }, []);
 
   if (error) return <ErrorBanner title="Couldn’t load the instruction settings" error={error} onRetry={retry} />;
-  // A 403 from the config route means this person is not listed in
-  // browser.instruction_admins, and the nav item is hidden in that case. This
+  // A 403 from the config route means this person is in none of
+  // browser.instruction_admin_groups, and the nav item is hidden in that case. This
   // state only shows when someone arrives from a stale bookmark.
   if (!config) {
     return (
       <EmptyState title="Instructions are not open to you"
-        description="Only the identities in browser.instruction_admins can edit composed agent files. Ask an administrator to be added there." />
+        description="Only members of the instruction admin group can edit composed agent files. Ask an administrator to add you to it." />
     );
   }
   return (

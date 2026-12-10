@@ -49,8 +49,7 @@ skills_mcp:
     issuer: https://id.example.com
     trusted_proxy_ips: [192.0.2.1]
     allowed_groups: [admins]
-    instruction_admins:
-      - {issuer: https://id.example.com, subject: smoke}
+    instruction_admin_groups: [admins]
   scan:
     base_url: https://llm.example.com/v1
     api_key: validation-only

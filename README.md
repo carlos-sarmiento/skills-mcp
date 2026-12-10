@@ -66,8 +66,7 @@ skills_mcp:
     issuer: <OIDC issuer>
     trusted_proxy_ips: [<proxy address>]
     allowed_groups: [admins]
-    instruction_admins: # the only identities allowed to edit composed agent instructions (D25); required, startup fails when empty, and each issuer must equal browser.issuer
-      - {issuer: <OIDC issuer>, subject: carlos}
+    instruction_admin_groups: [<group>] # the only groups allowed to read or edit composed agent instructions (D25); required, startup fails when empty
   scan:
     base_url: https://llm.example.com/v1
     api_key: <SOPS, API key>

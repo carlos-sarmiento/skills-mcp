@@ -114,7 +114,7 @@ func run(configPath string, log *slog.Logger) error {
 	browser := &webapi.API{Admin: svc, UI: ui, Log: log, Notify: deliv.Notify, Gate: &webapi.Gate{
 		Issuer: cfg.Browser.Issuer, Origin: cfg.CanonicalOrigin(),
 		Proxies: cfg.TrustedProxies(), AllowedGroups: cfg.Browser.AllowedGroups, CSRFKey: csrfKey,
-		InstructionAdmins: instructionAdmins(cfg.Browser.InstructionAdmins),
+		InstructionAdminGroups: cfg.Browser.InstructionAdminGroups,
 	}}
 
 	mux := http.NewServeMux()
@@ -151,15 +151,6 @@ func run(configPath string, log *slog.Logger) error {
 
 // acceptStreamable lets clients that send no Accept header use the
 // streamable transport (the SDK insists on both types).
-// instructionAdmins maps the config allow list (D25) onto the gate's type.
-func instructionAdmins(in []config.InstructionAdmin) []webapi.InstructionAdmin {
-	out := make([]webapi.InstructionAdmin, 0, len(in))
-	for _, a := range in {
-		out = append(out, webapi.InstructionAdmin{Issuer: a.Issuer, Subject: a.Subject})
-	}
-	return out
-}
-
 func acceptStreamable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a := strings.TrimSpace(r.Header.Get("Accept")); a == "" || a == "*/*" {

@@ -8,8 +8,8 @@ import { instructionsApi, type Diff, type Doc, type InstructionConfig } from '..
 import { errorMessage } from '../../api';
 
 // useConfig loads the one route that carries every D15 limit. A 403 here means
-// this deployment did not list the signed-in person in
-// browser.instruction_admins, which is what hides the nav item (D25).
+// the signed-in person is in none of browser.instruction_admin_groups, which
+// is what hides the nav item (D25).
 export function useInstructionAccess(): {
   config: InstructionConfig | null;
   allowed: boolean;

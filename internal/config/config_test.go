@@ -24,8 +24,7 @@ skills_mcp:
     issuer: https://id.example.com
     trusted_proxy_ips: [192.0.2.2]
     allowed_groups: [admins]
-    instruction_admins:
-      - {issuer: https://id.example.com, subject: carlos}
+    instruction_admin_groups: [instruction-admins]
   scan:
     base_url: https://llm.example.com/v1
     api_key: test-key
@@ -52,35 +51,31 @@ func TestParseValid(t *testing.T) {
 	if c.Nebartva == nil || c.Nebartva.ServiceID != "skills-mcp" {
 		t.Fatal("nebartva block not decoded")
 	}
-	if len(c.Browser.InstructionAdmins) != 1 || c.Browser.InstructionAdmins[0].Subject != "carlos" ||
-		c.Browser.InstructionAdmins[0].Issuer != "https://id.example.com" {
-		t.Fatalf("instruction_admins = %+v", c.Browser.InstructionAdmins)
+	if len(c.Browser.InstructionAdminGroups) != 1 || c.Browser.InstructionAdminGroups[0] != "instruction-admins" {
+		t.Fatalf("instruction_admin_groups = %+v", c.Browser.InstructionAdminGroups)
 	}
 }
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string][2]string{
-		"unknown key":       {"  listen: 0.0.0.0:8700\n", "  listen: 0.0.0.0:8700\n  bogus: 1\n"},
-		"bad token key":     {"token_key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "token_key: c2hvcnQ="},
-		"http origin":       {"public_origin: https://skills.example.com", "public_origin: http://skills.example.com"},
-		"no groups":         {"allowed_groups: [admins]", "allowed_groups: []"},
-		"no admins":         {"      - {issuer: https://id.example.com, subject: carlos}\n", ""},
-		"empty admins":      {"    instruction_admins:\n      - {issuer: https://id.example.com, subject: carlos}", "    instruction_admins: []"},
-		"admin no issuer":   {"- {issuer: https://id.example.com, subject: carlos}", "- {subject: carlos}"},
-		"admin bad issuer":  {"- {issuer: https://id.example.com, subject: carlos}", "- {issuer: id.example.com, subject: carlos}"},
-		"admin bad subject": {"- {issuer: https://id.example.com, subject: carlos}", "- {issuer: https://id.example.com, subject: \"a b\"}"},
-		// A well-formed https issuer that is not browser.issuer can never match a
-		// session, because the gate admits a human only when the gateway's issuer
-		// header equals browser.issuer. Listing one is dead configuration.
-		"admin other issuer": {"- {issuer: https://id.example.com, subject: carlos}", "- {issuer: https://id.elsewhere.example, subject: carlos}"},
-		"admin duplicate":    {"- {issuer: https://id.example.com, subject: carlos}", "- {issuer: https://id.example.com, subject: carlos}\n      - {issuer: https://id.example.com, subject: carlos}"},
-		"bad group":          {"allowed_groups: [admins]", "allowed_groups: [\"a b\"]"},
-		"bad proxy ip":       {"trusted_proxy_ips: [192.0.2.2]", "trusted_proxy_ips: [proxy]"},
-		"short poll":         {"internal: 5m", "internal: 10s"},
-		"bad duration":       {"github: 6h", "github: soon"},
-		"missing model":      {"model: claude-test", "model: \"\""},
-		"http scan url":      {"base_url: https://llm.example.com/v1", "base_url: http://llm.example.com/v1"},
-		"missing herald":     {"token: test-token", "token: \"\""},
+		"unknown key":        {"  listen: 0.0.0.0:8700\n", "  listen: 0.0.0.0:8700\n  bogus: 1\n"},
+		"bad token key":      {"token_key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", "token_key: c2hvcnQ="},
+		"http origin":        {"public_origin: https://skills.example.com", "public_origin: http://skills.example.com"},
+		"no groups":          {"allowed_groups: [admins]", "allowed_groups: []"},
+		"no admin groups":    {"    instruction_admin_groups: [instruction-admins]\n", ""},
+		"empty admin groups": {"instruction_admin_groups: [instruction-admins]", "instruction_admin_groups: []"},
+		"bad admin group":    {"instruction_admin_groups: [instruction-admins]", "instruction_admin_groups: [\"a b\"]"},
+		"dup admin group":    {"instruction_admin_groups: [instruction-admins]", "instruction_admin_groups: [instruction-admins, instruction-admins]"},
+		// The old subject allowlist is gone; KnownFields
+		// rejects it rather than silently ignoring it.
+		"old subject list": {"    instruction_admin_groups: [instruction-admins]\n", "    instruction_admin_groups: [instruction-admins]\n    instruction_admins:\n      - {issuer: https://id.example.com, subject: carlos}\n"},
+		"bad group":        {"allowed_groups: [admins]", "allowed_groups: [\"a b\"]"},
+		"bad proxy ip":     {"trusted_proxy_ips: [192.0.2.2]", "trusted_proxy_ips: [proxy]"},
+		"short poll":       {"internal: 5m", "internal: 10s"},
+		"bad duration":     {"github: 6h", "github: soon"},
+		"missing model":    {"model: claude-test", "model: \"\""},
+		"http scan url":    {"base_url: https://llm.example.com/v1", "base_url: http://llm.example.com/v1"},
+		"missing herald":   {"token: test-token", "token: \"\""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
