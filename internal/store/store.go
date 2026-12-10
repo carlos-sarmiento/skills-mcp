@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 	_ "modernc.org/sqlite"
 )
 
@@ -94,6 +95,59 @@ CREATE TABLE IF NOT EXISTS herald_outbox (
   next_attempt_at INTEGER NOT NULL,
   sent_at INTEGER NOT NULL DEFAULT 0,
   last_error TEXT NOT NULL DEFAULT ''
+);
+-- Composed agent instructions. Revisions and renders are
+-- append-only; the only update is setting reviewed_* on a composition
+-- revision. Compositions reference agents with no cascade, so an agent with
+-- instruction history cannot be deleted (D23).
+CREATE TABLE IF NOT EXISTS segments (
+  id TEXT PRIMARY KEY,                   -- ^[a-z0-9][a-z0-9-]{1,47}$
+  title TEXT NOT NULL,                   -- 1..80 code points
+  current_rev INTEGER NOT NULL CHECK (current_rev >= 1),
+  archived_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS segment_revisions (
+  segment_id TEXT NOT NULL REFERENCES segments(id),
+  rev INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  author TEXT NOT NULL,
+  promoted_from TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (segment_id, rev)
+);
+CREATE TABLE IF NOT EXISTS compositions (
+  agent_id TEXT NOT NULL REFERENCES agents(id),   -- no cascade (D23)
+  doc TEXT NOT NULL CHECK (doc IN ('agents','soul','identity','user')),
+  managed INTEGER NOT NULL DEFAULT 0,
+  current_rev INTEGER NOT NULL CHECK (current_rev >= 1),
+  PRIMARY KEY (agent_id, doc)
+);
+CREATE TABLE IF NOT EXISTS composition_revisions (
+  agent_id TEXT NOT NULL, doc TEXT NOT NULL, rev INTEGER NOT NULL,
+  items TEXT NOT NULL,
+  author TEXT NOT NULL,
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('human','agent','import','revert','promote')),
+  note TEXT NOT NULL DEFAULT '',          -- <= 200 code points
+  reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, doc, rev),
+  FOREIGN KEY (agent_id, doc) REFERENCES compositions(agent_id, doc)
+);
+CREATE TABLE IF NOT EXISTS renders (
+  agent_id TEXT NOT NULL, doc TEXT NOT NULL, seq INTEGER NOT NULL,
+  comp_rev INTEGER NOT NULL,
+  cause TEXT NOT NULL CHECK (cause IN ('composition','segment','promote','revert')),
+  cause_ref TEXT NOT NULL,               -- e.g. "segment:red-lines@7"
+  text TEXT NOT NULL, digest TEXT NOT NULL, size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, doc, seq),
+  FOREIGN KEY (agent_id, doc) REFERENCES compositions(agent_id, doc)
+);
+CREATE TABLE IF NOT EXISTS render_reads (
+  agent_id TEXT NOT NULL, doc TEXT NOT NULL,
+  seq INTEGER NOT NULL, read_at INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, doc)
 );
 `
 
@@ -576,13 +630,32 @@ func (s *Store) AddAgent(ctx context.Context, id, by string) error {
 	return err
 }
 
-// RemoveAgent deletes an agent and its assignments.
+// RemoveAgent deletes an agent and its assignments. An agent with any
+// composed instruction history cannot be deleted (D23): its compositions,
+// revisions and renders are kept, and deleting the agent would leave rows
+// whose agent no longer exists or silently drop an audit trail the owner curated.
+// webapi maps this to 409 instruction_history.
 func (s *Store) RemoveAgent(ctx context.Context, id string) error {
+	var n int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM compositions WHERE agent_id=?", id).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: %s has %d composed instruction%s", instructions.ErrInstructionHistory, id, n, plural(n))
+	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
 	return affected(res)
+}
+
+// plural is the small helper audit and error text uses.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 // ListAgents returns every agent ordered by ID.

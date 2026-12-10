@@ -16,6 +16,7 @@ import (
 
 	"github.com/carlos-sarmiento/skills-mcp/internal/admin"
 	"github.com/carlos-sarmiento/skills-mcp/internal/engine"
+	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
 // API serves /api and the UI.
@@ -67,12 +68,48 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), "invalid request: "))
 	case admin.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, instructions.ErrNotFound):
+		// A segment, composition or render that does not exist.
+		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, instructions.ErrInstructionHistory):
+		// D23: an agent with composed instructions keeps its history, so it
+		// stays in the list and the owner curates it instead of deleting it.
+		writeError(w, http.StatusConflict, "instruction_history", strings.TrimPrefix(err.Error(), "instruction_history: "))
+	case errors.Is(err, instructions.ErrReferenced):
+		writeError(w, http.StatusConflict, "referenced", strings.TrimPrefix(err.Error(), "referenced: "))
+	case errors.Is(err, instructions.ErrArchived):
+		writeError(w, http.StatusConflict, "segment_archived", strings.TrimPrefix(err.Error(), "segment_archived: "))
+	case errors.Is(err, instructions.ErrEmptyComposition):
+		writeError(w, http.StatusConflict, "empty_composition", strings.TrimPrefix(err.Error(), "empty_composition: "))
+	case errors.Is(err, instructions.ErrConflict):
+		// D18: the browser reloads the heads this dialog showed and tries again.
+		writeConflict(w, err)
+	case errors.Is(err, instructions.ErrLimit):
+		// D15 and D16: every offending render is listed.
+		writeError(w, http.StatusUnprocessableEntity, "limit", strings.TrimPrefix(err.Error(), "limit: "))
+	case errors.Is(err, instructions.ErrShrink):
+		writeError(w, http.StatusConflict, "shrink", strings.TrimPrefix(err.Error(), "shrink: "))
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "timeout", "The operation took too long; it may still finish. Reload to check.")
 	default:
 		a.Log.Error("api error", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "Something went wrong. Check the service logs.")
 	}
+}
+
+// writeConflict answers D18 with the heads that are current now, in the shape
+// the design fixes: {"error":"conflict","composition_rev":n,"segments":{id:m}}.
+func writeConflict(w http.ResponseWriter, err error) {
+	var c *instructions.ConflictError
+	if !errors.As(err, &c) {
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+		return
+	}
+	segments := c.Segments
+	if segments == nil {
+		segments = map[string]int{}
+	}
+	writeJSON(w, map[string]any{"error": "conflict", "composition_rev": c.CompRev, "segments": segments})
 }
 
 func decode(r *http.Request, v any) error {
