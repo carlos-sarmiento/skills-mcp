@@ -75,7 +75,8 @@ source ID and `dry_run: true`, show the owner the result, then run it without
 
 ## Agents finding skills themselves
 
-Every agent's `skills` server has three tools:
+Every agent's `skills` server has six tools: three for skills and
+three for the agent's own instruction documents.
 
 - `search_skills` — search all servable skills by any word in their files;
   only descriptions come back.
@@ -85,6 +86,53 @@ Every agent's `skills` server has three tools:
 - `assign_skill` — keep it. Grant `skills-mcp.skill.assign`, same payload,
   session scope, 3600 seconds. It assigns that one skill to the calling agent
   or profile; the audit log shows `agent:<id> (grant)`.
+
+## Your own instruction documents
+
+The same `skills` server delivers each root agent its composed
+AGENTS.md, SOUL.md, IDENTITY.md and USER.md, and lets the agent edit its own.
+The owner manages what is shared and what is managed in the web UI; an agent has
+three tools and they always act on the agent the request was authenticated as.
+There is no `agent` argument, and no grant to request: these are
+authenticated only, like `search_skills`.
+
+- `get_agent_instructions` with `doc` (`agents`, `soul`, `identity`
+  or `user`) returns the item list plus `comp_rev`, `size` and `limit`. Keep the
+  `comp_rev`: every write must send it back.
+- `update_agent_instructions` with `doc`, `comp_rev`, `ops` and a `note` saying
+  why. Ops apply in order, all or nothing; one bad op writes nothing. Each op is
+  an object with an `"op"` and that op's own fields:
+
+  | op | fields | effect |
+  | --- | --- | --- |
+  | `add_block` | `title`, `body`, optional `after` (`block:<id>` or `segment:<id>`, or omitted for the top) | new private block |
+  | `edit_block` | `id`, and `title` or `body` (omitted means unchanged) | change one of your blocks |
+  | `remove_block` | `id` | delete one of your blocks |
+  | `move_item` | `ref`, optional `after` | reorder; `ref` comes from `get`'s items |
+  | `edit_segment` | `segment`, `shared_rev`, `body` | write your own version of a shared segment |
+  | `restore_segment` | `segment` | go back to following the shared text |
+
+  `comp_rev` is what `get_agent_instructions` returned; if the owner changed the document
+  since, the call writes nothing and says `conflict` — `get` again and redo the ops.
+  `shared_rev` is the `shared_rev` `get` showed you, and a stale one is a conflict too,
+  so you never overwrite a shared segment you have not read. Deleting enough text
+  to halve the document is refused, and a shared segment can never be emptied by
+  you. A `limit exceeded` names the doc and its size: shorten it instead of
+  pushing the same call again.
+- `import_agent_instructions` with `doc` and `text` turns a file you already keep into
+  a composition, splitting it on its `##` headings. It works only where nothing
+  is composed yet, so it cannot overwrite anything; the owner reviews the import
+  before it is delivered.
+
+What reaches your context arrives as MCP resources:
+`instructions://compose/manifest.json` lists the docs skills-mcp manages for you,
+and each entry's render URI `instructions://compose/<doc>/r<seq>-<digest>/<FILE>`
+holds exactly that render's text. A new render means a new URI and a
+`resources/list_changed` notification; the old URI keeps answering with its own
+text, so always read what the manifest lists now. `managed: false` from `get` means
+your composition exists but skills-mcp is not writing your file yet. On a profile
+route (`<agent>@<profile>`) instructions do not exist: they belong to the root
+agent, and the tools say so.
 
 ## Errors
 

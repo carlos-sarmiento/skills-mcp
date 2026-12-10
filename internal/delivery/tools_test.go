@@ -38,8 +38,9 @@ func TestAgentDiscoveryTools(t *testing.T) {
 	d.Granted = func(*http.Request, string) string { return "" }
 	oli := connect(t, srv.URL, "oli", make(chan struct{}, 4))
 	tl, err := oli.ListTools(ctx, nil)
-	if err != nil || len(tl.Tools) != 3 {
-		t.Fatalf("tools = %+v %v", tl, err)
+	// Three discovery tools plus the three instruction tools.
+	if err != nil || len(tl.Tools) != 6 {
+		t.Fatalf("tools = %d %v", len(tl.Tools), err)
 	}
 	if oli.InitializeResult().Capabilities.Tools == nil {
 		t.Fatal("tools capability missing")
@@ -113,8 +114,8 @@ func TestReadSkillNeedsTheMatchingGrant(t *testing.T) {
 	if _, msg := callTool(t, oli, ToolRead, map[string]any{"skill": "kit/alpha", "path": "nope.md"}); !strings.Contains(msg, "no skill or file") {
 		t.Fatalf("missing file = %q", msg)
 	}
-	// A grant does not assign: resources stay empty.
-	if got := uris(t, oli); got != "" {
+	// A grant does not assign: only the always-listed manifest is there.
+	if got := uris(t, oli); got != "instructions://compose/manifest.json" {
 		t.Fatalf("grant leaked into resources: %s", got)
 	}
 	// A read grant does not assign, and an assign grant for one skill

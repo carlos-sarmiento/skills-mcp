@@ -20,7 +20,14 @@ func TestDeliveryRoute(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"skill://kit/a/SKILL.md"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"instructions://compose/manifest.json"}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_skills","arguments":{"query":"x"}}}`,
+		// Each instruction tool can act on nothing but the verified principal of
+		// its own request, so it needs no capability. A grant
+		// would only add an approval for an agent editing its own instructions.
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_agent_instructions","arguments":{"doc":"agents"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"update_agent_instructions","arguments":{"doc":"agents","comp_rev":1,"note":"x","ops":[]}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"import_agent_instructions","arguments":{"doc":"agents","text":"## A"}}}`,
 	} {
 		r, err := call(body)
 		if err != nil || r.Capability != nil || r.Mode != nr.DiscoveryAuthenticate {

@@ -25,10 +25,19 @@ const (
 	MaxSkillReadTTL int64 = 7 * 24 * 60 * 60
 	// MaxSkillAssignTTL bounds the grant to assign a skill to yourself.
 	MaxSkillAssignTTL int64 = 24 * 60 * 60
-	// Delivery tools on /mcp.
+	// Delivery tools on /mcp. The three instruction tools are deliberately not
+	// named here: like search_skills they are authenticated only, because each
+	// can act on nothing but the verified principal of its own request
+	//. A capability would add an approval for an agent
+	// editing its own instructions and could not widen or narrow anything.
 	ToolSearch = "search_skills"
 	ToolRead   = "read_skill"
 	ToolAssign = "assign_skill"
+	// The instruction tools, named so the tests and the delivery package agree
+	// on the exact strings.
+	ToolGetInstructions    = "get_agent_instructions"
+	ToolUpdateInstructions = "update_agent_instructions"
+	ToolImportInstructions = "import_agent_instructions"
 )
 
 // skillTools maps each per-skill tool to its capability.

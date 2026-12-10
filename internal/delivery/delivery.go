@@ -24,12 +24,13 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/carlos-sarmiento/skills-mcp/internal/engine"
+	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
 // SkillsExtension is the MCP Skills extension identifier.
 const SkillsExtension = "io.modelcontextprotocol/skills"
 
-const instructions = "This server delivers the agent skills assigned to you. Your client copies them into your skills automatically; you can also list them with skills/list and read files with resources/read. To find a skill you do not have, call search_skills (descriptions only); try one with read_skill and keep it with assign_skill, each under a session grant for that one skill. Assignments are managed by the owner at https://skills.example.com."
+const serverInstructions = "This server delivers the agent skills assigned to you. Your client copies them into your skills automatically; you can also list them with skills/list and read files with resources/read. To find a skill you do not have, call search_skills (descriptions only); try one with read_skill and keep it with assign_skill, each under a session grant for that one skill. Assignments are managed by the owner at https://skills.example.com."
 
 // Identity returns the verified agent of a request ("" when absent).
 type Identity func(r *http.Request) string
@@ -48,8 +49,14 @@ type Delivery struct {
 }
 
 type agentServer struct {
-	srv  *mcp.Server
-	uris map[string]string // uri -> content fingerprint
+	srv *mcp.Server
+	// uris maps each registered URI to the fingerprint of its content, so a
+	// sync only re-registers what changed.
+	uris map[string]string
+	// instr is the last instruction set built successfully, kept so a failed
+	// store read can reuse it instead of unregistering a managed agent's
+	// manifest and renders. nil for a profile identity.
+	instr map[string]instrRef
 }
 
 // New builds the delivery endpoint.
@@ -74,8 +81,21 @@ func (d *Delivery) server(agent string) *agentServer {
 	}
 	caps := &mcp.ServerCapabilities{Resources: &mcp.ResourceCapabilities{ListChanged: true}, Tools: &mcp.ToolCapabilities{}}
 	caps.AddExtension(SkillsExtension, nil)
-	srv := mcp.NewServer(&mcp.Implementation{Name: "skills-mcp", Version: d.Version}, &mcp.ServerOptions{Instructions: instructions, Capabilities: caps})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "skills-mcp", Version: d.Version}, &mcp.ServerOptions{Instructions: serverInstructions, Capabilities: caps})
 	registerTools(srv)
+	// One template routes every parseable render URI to the reader, current or
+	// not. A render is immutable (D10), so the bridge must still read r7 after
+	// r8 replaced it in the listing: syncLocked replaces the registered URIs,
+	// and this keeps the old ones answerable. Templates are listed under
+	// resources/templates, never under resources/list, so what the bridge
+	// lists stays exactly the current manifest's set. The reader re-checks
+	// managed state and the digest at read time, so the template answers
+	// nothing the per-URI registration would have refused.
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: instructions.RenderTemplate,
+		Name:        "instruction render",
+		MIMEType:    instructions.RenderMimeType,
+	}, d.instructionReader(agent, instrRef{mime: instructions.RenderMimeType}))
 	a := &agentServer{srv: srv, uris: map[string]string{}}
 	d.servers[agent] = a
 	d.syncLocked(agent, a)
@@ -93,8 +113,14 @@ func (d *Delivery) Notify(agents []string) {
 	}
 }
 
-// syncLocked replaces the agent's resources with its effective set. The SDK
-// sends list_changed for each Add/Remove call batch.
+// syncLocked replaces the agent's resources with its effective set: its
+// skills' files plus, for a root identity, the instruction manifest and one
+// URI per managed doc's current render. Both kinds live in the ONE want map,
+// because anything absent from it is removed: a separate registry for the
+// instruction resources would be wiped by the next skill change and vice
+// versa. The SDK sends list_changed for each Add/Remove call batch, so a
+// fingerprint change that only touches content still re-registers the URI and
+// still notifies.
 func (d *Delivery) syncLocked(agent string, a *agentServer) {
 	want := map[string]string{}
 	files := map[string]fileRef{}
@@ -106,6 +132,22 @@ func (d *Delivery) syncLocked(agent string, a *agentServer) {
 			want[u] = s.SHA + ":" + f.SHA256
 			files[u] = fileRef{served: s, path: f.Path, size: f.Size}
 		}
+	}
+	// Instruction entries come from the store. When that read fails, the last
+	// good set is kept rather than dropped: removing the manifest from a live
+	// agent because of one transient query error would make the bridge see
+	// "no manifest" for an agent that is still managed.
+	res, err := d.instructionResources(agent)
+	if err != nil {
+		d.Log.Warn("instruction resources", "agent", agent, "err", err)
+		res = a.instr
+	} else {
+		a.instr = res
+	}
+	for u, ref := range res {
+		want[u] = ref.fingerprint
+		instr := ref
+		files[u] = fileRef{instr: &instr}
 	}
 	var gone []string
 	for u := range a.uris {
@@ -121,10 +163,12 @@ func (d *Delivery) syncLocked(agent string, a *agentServer) {
 			continue
 		}
 		ref := files[u]
-		mime := "text/markdown"
-		if !strings.HasSuffix(ref.path, ".md") {
-			mime = mimeFor(ref.path)
+		if ref.instr != nil {
+			instr := *ref.instr
+			a.srv.AddResource(&mcp.Resource{URI: u, Name: instr.name, MIMEType: instr.mime, Size: instr.size}, d.instructionReader(agent, instr))
+			continue
 		}
+		mime := mimeFor(ref.path)
 		res := &mcp.Resource{URI: u, Name: ref.served.Key() + "/" + ref.path, MIMEType: mime, Size: ref.size}
 		if ref.path == "SKILL.md" {
 			res.Description = ref.served.Skill.Description
@@ -138,9 +182,21 @@ type fileRef struct {
 	served engine.Served
 	path   string
 	size   int64
+	// instr is set for an instruction resource instead of a skill file.
+	instr *instrRef
 }
 
+// mimeFor is the mime type of one resource URI. The two instruction types are
+// decided from the URI itself, before any extension check: the bridge reads
+// contents[0].mimeType and requires exactly application/json for the manifest
+// and text/markdown for a render, so nothing may ever infer them from a name.
 func mimeFor(p string) string {
+	if p == instructions.ManifestURI {
+		return instructions.ManifestMimeType
+	}
+	if _, _, _, ok := instructions.ParseRenderURI(p); ok {
+		return instructions.RenderMimeType
+	}
 	switch strings.ToLower(path.Ext(p)) {
 	case ".md", ".markdown":
 		return "text/markdown"
@@ -174,6 +230,58 @@ func (d *Delivery) reader(agent string, ref fileRef) mcp.ResourceHandler {
 		}
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{c}}, nil
 	}
+}
+
+// instructionReader serves the manifest or one stored render. A render is
+// addressed by its own seq and digest, so it is immutable: reading a seq that
+// is no longer current returns exactly the text stored for that seq (D10). The
+// read is recorded in render_reads, which is how the browser can tell whether
+// the agent has picked up the current render.
+func (d *Delivery) instructionReader(agent string, ref instrRef) mcp.ResourceHandler {
+	return func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		text, mime, err := d.instructionContent(ctx, agent, req.Params.URI)
+		if err != nil {
+			d.Log.Warn("instruction resource read", "agent", agent, "uri", req.Params.URI, "err", err)
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, MIMEType: mime, Text: text}}}, nil
+	}
+}
+
+// instructionContent answers the reader for one instruction URI. It rechecks
+// at read time that the doc is still managed and the seq still exists, so a
+// racing unmanage or deletion cannot leak content the agent no longer gets.
+func (d *Delivery) instructionContent(ctx context.Context, agent, uri string) (text, mime string, err error) {
+	if uri == instructions.ManifestURI {
+		docs, err := d.Engine.Store.ManagedRenders(ctx, agent)
+		if err != nil {
+			return "", "", err
+		}
+		b, err := instructions.ManifestJSON(agent, docs)
+		if err != nil {
+			return "", "", err
+		}
+		return string(b), instructions.ManifestMimeType, nil
+	}
+	doc, ref, _, ok := instructions.ParseRenderURI(uri)
+	if !ok {
+		return "", "", instructions.ErrNotFound
+	}
+	docs, err := d.Engine.Store.ManagedRenders(ctx, agent)
+	if err != nil {
+		return "", "", err
+	}
+	if _, ok := docs[doc]; !ok {
+		return "", "", fmt.Errorf("%w: %s/%s is not managed", instructions.ErrNotFound, agent, doc)
+	}
+	// The digest is part of the read: a URI addresses one exact text, so a seq
+	// paired with a digest that is not that render's is not found, and nothing
+	// is recorded as read (the store makes both decisions in one transaction).
+	body, _, err := d.Engine.Store.ReadRender(ctx, agent, doc, ref.Render, ref.Digest)
+	if err != nil {
+		return "", "", err
+	}
+	return body, instructions.RenderMimeType, nil
 }
 
 func bytesReader(b []byte) *bytes.Reader { return bytes.NewReader(b) }
