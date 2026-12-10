@@ -147,3 +147,68 @@
 .card-actions { padding-top: 2px; }
 .assign-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 6px 12px; }
 .assign-grid label { overflow-wrap: anywhere; }
+
+/* Composed instructions. Light theme only, like the rest of the console. */
+
+/* Unified diff. The three tones are the ones the theme already uses for
+   status, so a change reads the same here as a pill does elsewhere. */
+.diff { display: grid; gap: 6px; min-width: 0; }
+.diff-counts { display: flex; gap: 6px; }
+.diff-lines {
+  list-style: none; margin: 0; padding: 0;
+  border: 1px solid #e4e4e7; border-radius: 6px; overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;
+}
+.diff-lines li { display: grid; grid-template-columns: 3.5rem 1rem minmax(0, 1fr); align-items: baseline; }
+.diff-no {
+  text-align: right; padding-inline: 6px; color: #a1a1aa;
+  font-size: 11px; font-variant-numeric: tabular-nums; user-select: none;
+}
+.diff-mark { text-align: center; color: #71717a; user-select: none; }
+.diff-text { white-space: pre-wrap; word-break: break-word; padding-inline-end: 8px; }
+.diff-add { background: #eef7ee; }
+.diff-add .diff-mark { color: #1a7f37; }
+.diff-del { background: #fdeeee; }
+.diff-del .diff-mark { color: #b42318; }
+.diff-ctx { background: var(--color-background-surface, #fff); }
+
+/* A size note takes the colour the theme uses for status text; Text itself has
+   no error or warning colour. */
+.size-facts, .size-note, .size-warning { display: block; }
+.size-warning { color: #92400e; }
+
+/* Review queue: one row per change, with its actions at the end. */
+.review-list, .revision-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.review-item {
+  display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid #e4e4e7; min-width: 0;
+}
+.review-actions { margin-inline-start: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.review-note { overflow-wrap: anywhere; }
+
+/* Revision picker: a plain row per segment revision, the current one marked. */
+.revision-pick {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 6px 8px; border: 1px solid transparent; border-radius: 6px;
+  background: none; font: inherit; color: inherit; text-align: start; cursor: pointer;
+}
+.revision-pick:hover { background: #f4f4f5; }
+.revision-pick.is-current { border-color: #a8c3e8; background: #eef4fc; }
+.revision-no { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 2rem; }
+.revision-who { color: #3f3f46; overflow-wrap: anywhere; }
+.revision-when { color: #71717a; font-size: .8125rem; white-space: nowrap; }
+
+/* An override compared with the text it forked from. */
+.side-by-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .side-by-side { grid-template-columns: minmax(0, 1fr); } }
+.side-by-side .file-text { max-height: 45vh; }
+
+/* Review count on the tab, and the banner's inline action. */
+.tab-count {
+  display: inline-block; min-width: 1.25rem; padding: 0 4px; margin-inline-start: 6px;
+  border-radius: 999px; background: #92400e; color: #fff;
+  font-size: 11px; line-height: 1.25rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+.link-button {
+  border: 0; background: none; padding: 0; font: inherit; color: #2459aa;
+  text-decoration: underline; cursor: pointer;
+}

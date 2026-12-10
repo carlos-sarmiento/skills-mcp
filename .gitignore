@@ -2,6 +2,9 @@
 /web/node_modules/
 /web/dist/*
 !/web/dist/.keep
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
 *.test
 *.out
 /.ci/

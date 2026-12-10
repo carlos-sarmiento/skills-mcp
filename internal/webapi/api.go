@@ -25,6 +25,11 @@ type API struct {
 	Gate  *Gate
 	UI    fs.FS // built web/dist; must contain index.html
 	Log   *slog.Logger
+	// Notify tells the delivery layer that the listed agents' instruction
+	// renders changed, so their resource sets are rebuilt and their sessions
+	// told. Wired to delivery.Notify in main. Nil is fine:
+	// a mutation then simply does not notify, which is how the tests run.
+	Notify func(agents []string)
 
 	names sync.Map // principal -> display name last stored
 }
@@ -58,7 +63,14 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
+	writeJSONStatus(w, http.StatusOK, v)
+}
+
+// writeJSONStatus is writeJSON with a status, for the answers that are not
+// OK: a JSON error body still needs the status the browser checks.
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }
 
@@ -71,6 +83,11 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, instructions.ErrNotFound):
 		// A segment, composition or render that does not exist.
 		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, instructions.ErrInvalid):
+		// Bad instruction input: a segment id or title that cannot be stored,
+		// an item list that breaks a rule, a note that is too long. The reason
+		// names the field, so the form can say what to fix.
+		writeError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), "invalid instruction input: "))
 	case errors.Is(err, instructions.ErrInstructionHistory):
 		// D23: an agent with composed instructions keeps its history, so it
 		// stays in the list and the owner curates it instead of deleting it.
@@ -109,7 +126,9 @@ func writeConflict(w http.ResponseWriter, err error) {
 	if segments == nil {
 		segments = map[string]int{}
 	}
-	writeJSON(w, map[string]any{"error": "conflict", "composition_rev": c.CompRev, "segments": segments})
+	// D18: the browser reloads the heads this dialog showed and tries again,
+	// so the heads travel in the body and the status says 409.
+	writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "conflict", "composition_rev": c.CompRev, "segments": segments})
 }
 
 func decode(r *http.Request, v any) error {
@@ -331,6 +350,7 @@ func (a *API) Handler() http.Handler {
 		}
 		writeJSON(w, out)
 	})
+	a.registerInstructionRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Unknown API route.")
 	})

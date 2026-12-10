@@ -59,6 +59,12 @@ type Poll struct {
 
 // Browser is the forward-auth gateway browser contract.
 type Browser struct {
+	// InstructionAdmins is the allow list for every /api/segments*,
+	// /api/compositions* and /api/instructions* route (D25). Each entry is one
+	// gateway identity: the issuer the gateway asserts plus the subject it
+	// carries. The list is required and may not be empty, so the instruction
+	// surface can never come up open; typically this is the owner alone.
+	InstructionAdmins []InstructionAdmin `yaml:"instruction_admins"`
 	// Host is retained for compatibility with deployed configuration and is still
 	// validated: it must name the host public_origin carries. It no longer accepts
 	// or refuses a request: behind the reverse proxy the trusted proxy socket peer is the
@@ -68,6 +74,13 @@ type Browser struct {
 	Issuer          string   `yaml:"issuer"`
 	TrustedProxyIPs []string `yaml:"trusted_proxy_ips"`
 	AllowedGroups   []string `yaml:"allowed_groups"`
+}
+
+// InstructionAdmin is one (issuer, subject) pair allowed to edit composed
+// agent instructions (D25).
+type InstructionAdmin struct {
+	Issuer  string `yaml:"issuer"`
+	Subject string `yaml:"subject"`
 }
 
 // Scan is the the model gateway (OpenAI-compatible) client used to review GitHub skills.
@@ -205,6 +218,33 @@ func (c *Config) validate() error {
 		if !groupName.MatchString(g) {
 			errs = append(errs, fmt.Errorf("browser.allowed_groups: %q is not a valid group name", g))
 		}
+	}
+	// D25: the instruction surface is owner-only, so it needs an explicit
+	// allow list. An empty or missing list stops startup rather than leaving
+	// the routes open to everyone in allowed_groups.
+	if len(c.Browser.InstructionAdmins) == 0 {
+		errs = append(errs, errors.New("browser.instruction_admins must list at least one {issuer, subject}"))
+	}
+	seenAdmin := map[string]bool{}
+	for _, a := range c.Browser.InstructionAdmins {
+		if !httpsURL(a.Issuer) {
+			errs = append(errs, fmt.Errorf("browser.instruction_admins: issuer %q must be an https URL", a.Issuer))
+		}
+		// The gate admits a human only when the gateway's issuer header equals
+		// browser.issuer, so an entry naming any other issuer can never match a
+		// session. Reject it here rather than ship a list that reads like access
+		// control and is dead.
+		if a.Issuer != c.Browser.Issuer {
+			errs = append(errs, fmt.Errorf("browser.instruction_admins: issuer %q must equal browser.issuer (%s), or the entry can never match a session", a.Issuer, c.Browser.Issuer))
+		}
+		if a.Subject == "" || !groupName.MatchString(a.Subject) {
+			errs = append(errs, fmt.Errorf("browser.instruction_admins: subject %q is not a valid subject", a.Subject))
+		}
+		k := a.Issuer + "\x00" + a.Subject
+		if seenAdmin[k] {
+			errs = append(errs, fmt.Errorf("browser.instruction_admins: %s is listed twice", a.Subject))
+		}
+		seenAdmin[k] = true
 	}
 	if !httpsURL(c.Scan.BaseURL) {
 		errs = append(errs, errors.New("scan.base_url must be an https URL"))

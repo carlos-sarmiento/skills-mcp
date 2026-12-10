@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "theme": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs"
+    "theme": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.16",
@@ -21,10 +22,12 @@
   },
   "devDependencies": {
     "@astryxdesign/cli": "0.7.16",
+    "@playwright/test": "1.65.2",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.12",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.7.0",

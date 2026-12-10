@@ -44,6 +44,33 @@ type Gate struct {
 	Proxies       []netip.Addr
 	AllowedGroups []string
 	CSRFKey       []byte
+	// InstructionAdmins is the (issuer, subject) allow list for the composed
+	// instruction routes (D25). It is required by config, so an empty list
+	// here means a caller built a Gate by hand: IsInstructionAdmin admits
+	// nobody in that case.
+	InstructionAdmins []InstructionAdmin
+}
+
+// InstructionAdmin is one gateway identity allowed to edit composed agent
+// instructions (D25).
+type InstructionAdmin struct {
+	Issuer, Subject string
+}
+
+// IsInstructionAdmin reports whether h may use the instruction routes: a
+// person (never an agent browser session, even on a GET) whose issuer and
+// subject are both listed. The comparison is exact and constant-time enough
+// for a short allow list of fixed strings.
+func (g *Gate) IsInstructionAdmin(h Human) bool {
+	if h.Kind != "human" {
+		return false
+	}
+	for _, a := range g.InstructionAdmins {
+		if a.Issuer == h.Issuer && a.Subject == h.Subject {
+			return true
+		}
+	}
+	return false
 }
 
 // Human is a verified browser user: a person (kind "human") or an agent's

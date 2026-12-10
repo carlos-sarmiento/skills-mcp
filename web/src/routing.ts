@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
-const routes = ['status', 'assignments', 'sources', 'agents', 'activity'] as const;
+const routes = ['status', 'assignments', 'sources', 'agents', 'instructions', 'activity'] as const;
 export type Route = (typeof routes)[number];
 export function routeFromHash(hash: string): Route {
   const name = hash.replace(/^#\/?/, '').split('?')[0];
@@ -17,6 +17,7 @@ export function useHashParams() {
 }
 export const sourceHref = (id: string, review = false) => '#/sources?' + new URLSearchParams(review ? { id, review: '1' } : { id });
 export const agentHref = (id: string) => '#/agents?' + new URLSearchParams({ id });
+export const instructionsHref = () => '#/instructions';
 // clearHashParams keeps the route but drops its parameters once a screen has
 // acted on them, so closing what a deep link opened does not reopen it. It
 // replaces the history entry: Back still returns to where the link was used.

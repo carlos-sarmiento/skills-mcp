@@ -20,22 +20,22 @@ The product rules are in [VISION.md](VISION.md).
 
 ## Layout
 
-| Path | What it is |
-| --- | --- |
-| `cmd/skills-mcp` | Entry point: config, wiring, HTTP server |
-| `internal/config` | Strict Kalip config loader |
-| `internal/store` | SQLite: sources, commits, skills, agents, assignments, audit |
-| `internal/gitsync` | Bare mirrors and per-commit snapshots through the git CLI |
-| `internal/discover` | Finds and validates skills in a snapshot |
-| `internal/scan` | Model safety scan with a strict verdict parser |
-| `internal/herald` | Herald provider catalog and event outbox |
-| `internal/engine` | Sync, scan, serving rule, scheduler, assignments |
-| `internal/delivery` | Agent `/mcp`: one MCP server per agent |
-| `internal/admin` | Admin service and `/mcp/admin` tools |
-| `internal/webapi` | Browser gate (gateway identity, groups, CSRF) and `/api` |
-| `internal/auth` | Nebartva routes and grant policy |
-| `web/` | Admin UI (React + Astryx, pnpm); built into `web/dist` |
-| `skills/skills-mcp` | Companion skill for agents that administer the service |
+| Path                | What it is                                                   |
+| ------------------- | ------------------------------------------------------------ |
+| `cmd/skills-mcp`    | Entry point: config, wiring, HTTP server                     |
+| `internal/config`   | Strict Kalip config loader                                   |
+| `internal/store`    | SQLite: sources, commits, skills, agents, assignments, audit |
+| `internal/gitsync`  | Bare mirrors and per-commit snapshots through the git CLI    |
+| `internal/discover` | Finds and validates skills in a snapshot                     |
+| `internal/scan`     | Model safety scan with a strict verdict parser                |
+| `internal/herald`   | Herald provider catalog and event outbox                     |
+| `internal/engine`   | Sync, scan, serving rule, scheduler, assignments             |
+| `internal/delivery` | Agent `/mcp`: one MCP server per agent                       |
+| `internal/admin`    | Admin service and `/mcp/admin` tools                         |
+| `internal/webapi`   | Browser gate (gateway identity, groups, CSRF) and `/api`     |
+| `internal/auth`     | Nebartva routes and grant policy                             |
+| `web/`              | Admin UI (React + Astryx, pnpm); built into `web/dist`       |
+| `skills/skills-mcp` | Companion skill for agents that administer the service       |
 
 ## Configuration
 
@@ -66,6 +66,8 @@ skills_mcp:
     issuer: <OIDC issuer>
     trusted_proxy_ips: [<proxy address>]
     allowed_groups: [admins]
+    instruction_admins: # the only identities allowed to edit composed agent instructions (D25); required, startup fails when empty, and each issuer must equal browser.issuer
+      - {issuer: <OIDC issuer>, subject: carlos}
   scan:
     base_url: https://llm.example.com/v1
     api_key: <SOPS, API key>

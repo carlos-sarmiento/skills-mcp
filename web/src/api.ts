@@ -98,9 +98,35 @@ export class ApiError extends Error {
   }
 }
 
+// ConflictError is the D18 answer, and the one error whose body is not the
+// usual envelope: it carries the heads that are current now. Keeping them on
+// the error is what lets an editor say "this changed since you opened it", name
+// what moved, and reload, instead of showing a bare message.
+export class ConflictError extends ApiError {
+  readonly compositionRev: number;
+  readonly segments: Record<string, number>;
+  constructor(compositionRev: number, segments: Record<string, number>) {
+    super(409, 'conflict', describeConflict(compositionRev, segments));
+    this.name = 'ConflictError';
+    this.compositionRev = compositionRev;
+    this.segments = segments;
+  }
+}
+
+export function describeConflict(rev: number, segments: Record<string, number>): string {
+  const moved = Object.entries(segments)
+    .map(([id, r]) => id + ' is now at revision ' + r)
+    .join('; ');
+  return 'It is now at revision ' + rev + (moved ? '; ' + moved + '.' : '.');
+}
+
+export const isConflict = (err: unknown): err is ConflictError => err instanceof ConflictError;
+
 let csrfToken = '';
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+// request is exported for the instruction client in instructionsApi.ts, so
+// both share the CSRF header, the no-retry rule and the ApiError shape.
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -122,6 +148,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     data = null;
   }
   if (!res.ok) {
+    // A conflict is the one body that is not the usual envelope: it carries the
+    // heads that are current now (D18), so the editor can say what moved and
+    // reload instead of showing a bare message.
+    if (res.status === 409 && (data as { error?: unknown } | null)?.error === 'conflict') {
+      const d = data as { composition_rev?: number; segments?: Record<string, number> };
+      throw new ConflictError(d.composition_rev ?? 0, d.segments ?? {});
+    }
     const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
     const code = err?.code ?? 'internal';
     if (code === 'csrf_failed') {

@@ -20,14 +20,17 @@ type Segment struct {
 	CreatedAt  time.Time
 }
 
-// SegmentRevision is one stored body of a segment.
+// SegmentRevision is one stored body of a segment. The tags matter: this type
+// is marshalled straight into the segment detail and single-revision routes
+//, so without them the browser would read PromotedFrom and Body
+// where docs/browser-api.md promises snake_case.
 type SegmentRevision struct {
-	SegmentID    string
-	Rev          int
-	Body         string
-	Author       string
-	PromotedFrom string
-	CreatedAt    time.Time
+	SegmentID    string    `json:"segment_id"`
+	Rev          int       `json:"rev"`
+	Body         string    `json:"body"`
+	Author       string    `json:"author"`
+	PromotedFrom string    `json:"promoted_from"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // AuthorKind is the author_kind column of composition_revisions.
@@ -73,17 +76,20 @@ type CompositionRevision struct {
 }
 
 // RenderRow is one stored render: the exact text an agent received (D10).
+// The tags matter: the /diff route answers with two of these as from_render
+// and to_render, so without them the browser would read AgentID and CompRev
+// where docs/browser-api.md promises snake_case, like the rest of the API.
 type RenderRow struct {
-	AgentID   string
-	Doc       string
-	Seq       int
-	CompRev   int
-	Cause     string
-	CauseRef  string
-	Text      string
-	Digest    string
-	Size      int
-	CreatedAt time.Time
+	AgentID   string    `json:"agent_id"`
+	Doc       string    `json:"doc"`
+	Seq       int       `json:"seq"`
+	CompRev   int       `json:"comp_rev"`
+	Cause     string    `json:"cause"`
+	CauseRef  string    `json:"cause_ref"`
+	Text      string    `json:"text"`
+	Digest    string    `json:"digest"`
+	Size      int       `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Render causes (the renders.cause CHECK).
