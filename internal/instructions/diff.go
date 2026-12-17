@@ -4,16 +4,16 @@ import (
 	"strings"
 )
 
-// Unified diff of two stored renders (the design's GET .../diff and the
+// Unified diff of two stored renders (the browser API's GET .../diff and the
 // Review queue). A diff always compares stored render text, never a
-// re-render of history (D10), so this takes the two strings exactly as they
+// re-render of history, so this takes the two strings exactly as they
 // sit in renders.text.
 //
 // The algorithm is the usual longest-common-subsequence walk over the lines
 // left after the common prefix and suffix are trimmed. The table is bounded:
 // past maxDiffCells the middle is reported as one removal block followed by
 // one addition block, which is still a valid unified diff, just not a minimal
-// one. D15 caps every render, so the bound is unreachable in practice; it
+// one. The size limits cap every render, so the bound is unreachable in practice; it
 // exists so one pathological pair cannot pin a request.
 
 // DiffLine is one line of a unified diff. Kind is " ", "-" or "+".
@@ -50,11 +50,11 @@ type diffMove struct {
 // DiffRenders compares two stored render texts. The seq values are echoed
 // back so the caller can label the answer.
 //
-// A leading D9 header line is dropped from each side before comparing. It
+// A leading render header line is dropped from each side before comparing. It
 // carries the render's own seq and digest, so it differs on every pair and
 // would be the one line every diff reported; the seq and digest are returned
-// separately instead. This still compares stored text, never a re-render
-// (D10): only the header line already stored is left out of the hunk list.
+// separately instead. This still compares stored text, never a re-render:
+// only the header line already stored is left out of the hunk list.
 func DiffRenders(fromSeq int, from string, toSeq int, to string) Diff {
 	d := Diff{FromSeq: fromSeq, ToSeq: toSeq, Lines: []DiffLine{}}
 	from, to = stripHeader(from), stripHeader(to)
@@ -103,7 +103,7 @@ func DiffRenders(fromSeq int, from string, toSeq int, to string) Diff {
 	return d
 }
 
-// stripHeader removes one leading D9 header line, if that is what the first
+// stripHeader removes one leading render header line, if that is what the first
 // line is. A render whose header was edited by hand keeps every line: the
 // diff then reports it, which is right, since it is no longer metadata.
 func stripHeader(text string) string {

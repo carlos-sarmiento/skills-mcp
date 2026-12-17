@@ -116,7 +116,7 @@ func (e *Engine) lock(id string) *sync.Mutex {
 	return m.(*sync.Mutex)
 }
 
-// ServingSHA is the serving rule (spec: Safety scan). Internal
+// ServingSHA picks the commit a source serves, after the safety scan. Internal
 // sources serve their latest synced head. GitHub sources serve their head
 // only when it is clean or flagged-and-approved at that exact commit;
 // otherwise nothing — never an older commit.

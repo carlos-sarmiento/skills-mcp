@@ -1,7 +1,7 @@
 // Shared segments: the library of text one or more agents share.
 // The list says how much each is used; the editor shows who follows it, who
 // forked it and how far behind those forks are. Archiving is refused while a
-// composition still references the segment (D21), so the answer names the
+// composition still references the segment, so the answer names the
 // compositions instead of just failing.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
@@ -38,7 +38,7 @@ export function segmentIdOk(id: string, pattern: string): boolean {
 }
 
 // usageLine is the list's usage text: plain followers and forks are counted
-// separately on purpose, since a fork is not following (D19).
+// separately on purpose, since a fork is not following.
 export function usageLine(r: SegmentRow): string {
   const refs = r.references === 1 ? '1 composition' : r.references + ' compositions';
   return r.overrides > 0 ? 'used by ' + r.references + ' · ' + r.overrides + ' override' + (r.overrides === 1 ? '' : 's') : refs;

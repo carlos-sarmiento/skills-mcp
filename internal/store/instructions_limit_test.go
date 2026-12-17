@@ -9,17 +9,17 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
-// TestLimitD15D16 is the design's limit gate. A save whose render breaks
-// D15 is rejected whole, and so is a segment update that would push any plain
-// follower over its limit, even a follower the caller never mentioned (D16).
+// TestRenderSizeLimits is the size-limit gate. A save whose render breaks
+// a size limit is rejected whole, and so is a segment update that would push any plain
+// follower over its limit, even a follower the caller never mentioned.
 // The inclusive boundary is checked too: exactly the limit is allowed.
-func TestLimitD15D16(t *testing.T) {
+func TestRenderSizeLimits(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
 	mustAgent(t, s, "oli")
 	// Exact limit is fine: pad leaves room for the header and the join.
-	head := 90 // the D9 line plus its newline
+	head := 90 // the header line plus its newline
 	justRight := pad(instructions.AgentsMax - head)
 	if _, err := s.SaveComposition(ctx, "felix", "agents", 0, []instructions.Item{block("A", justRight)}, "human:carlos", instructions.AuthorHuman, "x"); err != nil {
 		t.Fatalf("a render of exactly the limit was rejected: %v", err)
@@ -43,7 +43,7 @@ func TestLimitD15D16(t *testing.T) {
 	if _, err := s.SaveComposition(ctx, "felix", "agents", 1, []instructions.Item{block("A", "tiny")}, "human:carlos", instructions.AuthorHuman, "x"); !errors.Is(err, instructions.ErrLimit) {
 		t.Fatalf("tiny body: want ErrLimit, got %v", err)
 	}
-	// A body over D15's per-body cap is rejected before anything is stored.
+	// A body over the per-body cap is rejected before anything is stored.
 	if _, err := s.CreateSegment(ctx, "huge", "Huge", pad(instructions.BodyMax+1), "human:carlos"); !errors.Is(err, instructions.ErrLimit) {
 		t.Fatalf("oversized segment: want ErrLimit, got %v", err)
 	}
@@ -53,7 +53,7 @@ func TestLimitD15D16(t *testing.T) {
 	if _, err := s.SaveComposition(ctx, "felix", "soul", 0, []instructions.Item{block("A", wide+pad(300))}, "human:carlos", instructions.AuthorHuman, "x"); !errors.Is(err, instructions.ErrLimit) {
 		t.Fatalf("persona over the code-unit cap: want ErrLimit, got %v", err)
 	}
-	// D16 over followers: felix and oli both follow red-lines. A new revision
+	// Limits over followers: felix and oli both follow red-lines. A new revision
 	// that would push oli over the cap is rejected whole, and felix's own
 	// revision of the segment is unaffected by that rejection.
 	mustSegment(t, s, "red-lines", pad(400))
@@ -89,8 +89,8 @@ func TestLimitD15D16(t *testing.T) {
 	if n := countRenders(t, s, "oli", "agents"); n != 1 {
 		t.Fatalf("oli render rows = %d, want 1", n)
 	}
-	// A follower that holds an override is not affected by a segment update
-	// (D19), so oli's own override body still governs its render.
+	// A follower that holds an override is not affected by a segment update,
+	// so oli's own override body still governs its render.
 	if _, err := s.EditSegmentOverride(ctx, "oli", "agents", 1, "red-lines", 1, pad(500), "agent:oli", instructions.AuthorAgent, "mine"); err != nil {
 		t.Fatalf("EditSegmentOverride: %v", err)
 	}
@@ -108,8 +108,8 @@ func TestLimitD15D16(t *testing.T) {
 }
 
 // TestLimitPersonaTotalAcrossFollowers covers this case: when one
-// segment update re-renders several persona docs of the same agent, D15's
-// combined cap must count every planned size together, not each one against
+// segment update re-renders several persona docs of the same agent, the
+// combined persona cap must count every planned size together, not each one against
 // its siblings' old renders.
 func TestLimitPersonaTotalAcrossFollowers(t *testing.T) {
 	ctx := context.Background()
@@ -162,10 +162,10 @@ func segmentRev(t *testing.T, s *Store, id string) int {
 	return n
 }
 
-// TestShrinkD17 is the shrink guard: an agent save that
+// TestAgentShrinkGuard is the shrink guard: an agent save that
 // would cut the rendered body by more than half is refused and needs a human.
 // A human save, a revert and a promote may all cut, so the owner is never stuck.
-func TestShrinkD17(t *testing.T) {
+func TestAgentShrinkGuard(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -187,7 +187,7 @@ func TestShrinkD17(t *testing.T) {
 	if !strings.Contains(err.Error(), "human") {
 		t.Errorf("shrink error should say a human must save it: %v", err)
 	}
-	// The same cut by the owner goes through: D17 guards agents, not the owner.
+	// The same cut by the owner goes through: the shrink guard covers agents, not the owner.
 	if _, err := s.SaveComposition(ctx, "felix", "agents", 2, small, "human:carlos", instructions.AuthorHuman, "I cut it"); err != nil {
 		t.Fatalf("a human cut was refused: %v", err)
 	}

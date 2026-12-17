@@ -1,7 +1,7 @@
 // The instruction screens' behavior, from the browser's side: limits come only
 // from the server's config, a save needs a note, a stale save offers Reload
 // rather than guessing, and the review queue's Revert speaks the heads the
-// server expects (D18).
+// server expects.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -102,7 +102,7 @@ describe('Agents editor', () => {
   it('takes its limits from the config route, not from a number of its own', async () => {
     // The ceiling and the warning line both come from /config. Change the
     // server's numbers and the same composition reads differently: that is the
-    // only way the two sides can be sure they still agree (D15).
+    // only way the two sides can be sure they still agree.
     const small = { ...config, docs: { ...config.docs, agents: { unit: 'utf8_bytes', max: 1000, warn: 500, min_body: 256 } } };
     const bar = await openEditor(small);
     await waitFor(() => expect(bar).toHaveAttribute('aria-valuemax', '1000'));
@@ -196,7 +196,7 @@ describe('Agents editor', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/segments/own-rule/promote')).toBe(true));
     // The heads sent are the ones this view read, and the shared rev is the
     // segment's current one, so a promote cannot silently overwrite a newer
-    // shared revision (D18, D20).
+    // shared revision.
     expect(calls.find((c) => c.url === '/api/segments/own-rule/promote')!.body).toMatchObject({
       agent: 'felix', doc: 'agents', expected_comp_rev: 3, expected_segment_rev: 5,
     });
@@ -258,7 +258,7 @@ async function openReview(over: Record<string, (b: unknown) => { status?: number
 
 describe('review queue', () => {
   it('reverts to the revision before the one shown, against the current head', async () => {
-    // The screen must read the current head before reverting (D18) rather than
+    // The screen must read the current head before reverting rather than
     // trust what was on screen when the queue loaded.
     const { user, log } = await openReview({
       'GET /api/instructions/review': () => ({ json: { revisions: [entry({ rev: 6 })], count: 1 } }),
@@ -350,7 +350,7 @@ describe('segments', () => {
     await user.click(await screen.findByRole('button', { name: 'Open Red lines' }));
     const archive = await screen.findByRole('button', { name: 'Archive' });
     // Disabled with the reason, rather than a button that only fails when
-    // clicked (D21).
+    // clicked.
     expect(archive).toHaveAttribute('aria-disabled', 'true');
     // The reason is reachable without a pointer: the button points at it with
     // aria-describedby, so a keyboard or screen-reader user hears it too.
@@ -457,8 +457,8 @@ describe('revert confirmation', () => {
     });
     await screen.findByText('tightened the rule');
     await user.click(screen.getByRole('button', { name: 'Revert' }));
-    // The plan asks for a second confirmation when newer revisions exist, and
-    // for them to be shown: a bare "are you sure" over a number nobody can see
+    // Revert asks for a second confirmation when newer revisions exist, and
+    // shows them: a bare "are you sure" over a number nobody can see
     // is not a confirmation.
     expect(await screen.findByText(/This would pass over 3 newer revisions/)).toBeInTheDocument();
     expect(await screen.findByText(/added the deploy rule/)).toBeInTheDocument();

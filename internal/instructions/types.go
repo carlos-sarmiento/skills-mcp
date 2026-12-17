@@ -21,8 +21,8 @@ type Segment struct {
 }
 
 // SegmentRevision is one stored body of a segment. The tags matter: this type
-// is marshalled straight into the segment detail and single-revision routes
-//, so without them the browser would read PromotedFrom and Body
+// is marshalled straight into the segment detail and single-revision routes,
+// so without them the browser would read PromotedFrom and Body
 // where docs/browser-api.md promises snake_case.
 type SegmentRevision struct {
 	SegmentID    string    `json:"segment_id"`
@@ -75,7 +75,7 @@ type CompositionRevision struct {
 	RenderSeq  int // the render this revision produced, 0 when it changed nothing
 }
 
-// RenderRow is one stored render: the exact text an agent received (D10).
+// RenderRow is one stored render: the exact text an agent received.
 // The tags matter: the /diff route answers with two of these as from_render
 // and to_render, so without them the browser would read AgentID and CompRev
 // where docs/browser-api.md promises snake_case, like the rest of the API.
@@ -107,8 +107,8 @@ type RenderRead struct {
 	ReadAt       time.Time
 }
 
-// Follower is one composition affected by a segment change, used by D16's
-// enforcement pass.
+// Follower is one composition affected by a segment change, used by the pass that
+// re-renders every follower and checks its limits.
 type Follower struct {
 	AgentID, Doc string
 	CompRev      int

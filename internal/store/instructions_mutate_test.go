@@ -9,11 +9,11 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
-// TestOverrideD19 pins the fork behaviour: an edit of a plain reference
+// TestSegmentOverrideForks pins the fork behaviour: an edit of a plain reference
 // records the shared revision the agent saw, the shared segment keeps moving
 // underneath it, the override keeps rendering its own text, and discarding it
 // brings the shared text back.
-func TestOverrideD19(t *testing.T) {
+func TestSegmentOverrideForks(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -37,7 +37,7 @@ func TestOverrideD19(t *testing.T) {
 		t.Fatal("the override body is not in the render")
 	}
 	// The shared segment moves; felix's render does not follow it, because the
-	// override holds (D19), so felix gains no render row.
+	// override holds, so felix gains no render row.
 	before := countRenders(t, s, "felix", "agents")
 	if _, err := s.UpdateSegment(ctx, "red-lines", 1, "Red lines", pad(900), "human:carlos"); err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestOverrideD19(t *testing.T) {
 		t.Fatal("the render followed the shared segment despite the override")
 	}
 	// A second agent edit replaces the body and leaves fork_rev alone, which
-	// is how drift keeps growing (D19).
+	// is how drift keeps growing.
 	if _, err := s.EditSegmentOverride(ctx, "felix", "agents", 2, "red-lines", 0, pad(700), "agent:felix", instructions.AuthorAgent, "mine again"); err != nil {
 		t.Fatalf("second override edit: %v", err)
 	}
@@ -88,11 +88,11 @@ func TestOverrideD19(t *testing.T) {
 	}
 }
 
-// TestPromoteD20 is the promote gate: the override body becomes the shared
+// TestPromoteOverride is the promote gate: the override body becomes the shared
 // revision with promoted_from recorded, the promoting agent goes back to a
-// plain reference, other agents' overrides survive untouched (D19), and every
+// plain reference, other agents' overrides survive untouched, and every
 // other follower re-renders in the same transaction.
-func TestPromoteD20(t *testing.T) {
+func TestPromoteOverride(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -174,9 +174,9 @@ func TestPromoteD20(t *testing.T) {
 	}
 }
 
-// TestRevertD22 checks that a revert is a new head revision with the old item
+// TestRevertComposition checks that a revert is a new head revision with the old item
 // list, never a rewind of the counter, and that it is reviewed and audited.
-func TestRevertD22(t *testing.T) {
+func TestRevertComposition(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -243,15 +243,15 @@ func TestRevertD22(t *testing.T) {
 	}
 }
 
-// TestImportD24 checks the import rules: one file becomes blocks, a second
+// TestImportComposition checks the import rules: one file becomes blocks, a second
 // import cannot overwrite curated content, a browser import is reviewed and
 // an agent import is not, and managed cannot be reached from an empty file.
-func TestImportD24(t *testing.T) {
+func TestImportComposition(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
 	mustAgent(t, s, "oli")
-	// The fixture has to clear D15's minimum body of 256 bytes, so the sections
+	// The fixture has to clear the minimum body of 256 bytes, so the sections
 	// carry real bulk. pad keeps each section distinguishable inside a render.
 	text := "# Title\n\n" + pad(120) + "\n\n## One\n" + pad(200) + "\n\n## Two\n" + pad(160) + "\n"
 	out, err := s.ImportComposition(ctx, "felix", "agents", text, "human:carlos", false)
@@ -303,7 +303,7 @@ func TestImportD24(t *testing.T) {
 	if _, err := s.ImportComposition(ctx, "felix", "soul", "   \n", "human:carlos", false); err == nil {
 		t.Fatal("importing an empty file succeeded")
 	}
-	// D27: CRLF input is normalized on the way in, so the stored body holds
+	// CRLF input is normalized on the way in, so the stored body holds
 	// no carriage return. The body also has to clear the persona minimum of 32
 	// code units, so the two sections carry real text.
 	crlf := "# T\r\n\r\n## A\r\n" + pad(120) + "\r\n\r\n## B\r\n" + pad(80) + "\r\n"
@@ -321,9 +321,9 @@ func TestImportD24(t *testing.T) {
 	}
 }
 
-// TestBlockToSegmentD22 turns a block into a shared segment and checks the
+// TestBlockToSegment turns a block into a shared segment and checks the
 // naming rules that stop a stale dialog from acting on the wrong block.
-func TestBlockToSegmentD22(t *testing.T) {
+func TestBlockToSegment(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")

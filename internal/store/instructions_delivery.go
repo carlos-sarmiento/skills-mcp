@@ -14,9 +14,9 @@ import (
 // ---------------------------------------------------------------------------
 
 // ManagedRenders returns the docs of one agent that are managed and have a
-// render to deliver, as their manifest entries (D24). An unmanaged doc, or one
+// render to deliver, as their manifest entries. An unmanaged doc, or one
 // with no render row, is absent: that absence is what tells the client bridge to
-// stop delivering the file (D13).
+// stop delivering the file.
 func (s *Store) ManagedRenders(ctx context.Context, agent string) (map[string]instructions.RenderRef, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -61,7 +61,7 @@ const renderReadUpsert = "INSERT INTO render_reads(agent_id,doc,seq,read_at) VAL
 
 // ReadRender returns the exact stored text of one render whose digest is
 // wantDigest, and records that the agent read it, in one transaction. Renders
-// are append-only (D10), so a seq that is no longer current still answers with
+// are append-only, so a seq that is no longer current still answers with
 // its own text for as long as anyone holds its URI.
 //
 // The digest is part of the lookup rather than a check the caller makes
@@ -115,7 +115,7 @@ func (s *Store) LastRenderRead(ctx context.Context, agent, doc string) (int, err
 // several segments in one query, keyed by id; an id that does not exist is
 // absent from the map. The delivery tools use it to show an agent the shared
 // text behind a plain reference and behind its own override, which is how it
-// can see how far its fork has drifted (D19), and to report the shared_rev
+// can see how far its fork has drifted, and to report the shared_rev
 // that edit_segment must be given.
 func (s *Store) SegmentHeads(ctx context.Context, ids []string) (map[string]instructions.SegmentRev, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

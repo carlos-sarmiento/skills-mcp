@@ -113,7 +113,8 @@ func run(configPath string, log *slog.Logger) error {
 		return err
 	}
 	browser := &webapi.API{Admin: svc, UI: ui, Log: log, Notify: deliv.Notify, Gate: &webapi.Gate{
-		Issuer: cfg.Browser.Issuer, Origin: cfg.CanonicalOrigin(),
+		Headers: webapi.Headers{User: cfg.Browser.Headers.User, Email: cfg.Browser.Headers.Email, Name: cfg.Browser.Headers.Name, Groups: cfg.Browser.Headers.Groups, GroupSeparator: cfg.Browser.Headers.GroupSeparator},
+		Origin:  cfg.CanonicalOrigin(),
 		Proxies: cfg.TrustedProxies(), AllowedGroups: cfg.Browser.AllowedGroups, CSRFKey: csrfKey,
 		InstructionAdminGroups: cfg.Browser.InstructionAdminGroups,
 	}}

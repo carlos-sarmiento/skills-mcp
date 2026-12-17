@@ -13,34 +13,34 @@ var ErrInvalid = errors.New("invalid instruction input")
 // ErrNotFound is returned when a segment, composition or render is absent.
 var ErrNotFound = errors.New("instructions: not found")
 
-// ErrConflict is D18: the heads the caller based its write on are stale. It
+// ErrConflict means the heads the caller based its write on are stale. It
 // changes nothing and carries the current heads.
 var ErrConflict = errors.New("conflict")
 
-// ErrLimit is D15 and D16: one affected render broke a size limit, so the
+// ErrLimit means one affected render broke a size limit, so the
 // whole write is rejected.
 var ErrLimit = errors.New("limit")
 
-// ErrArchived is D21: the segment is archived.
+// ErrArchived means the segment is archived.
 var ErrArchived = errors.New("segment_archived")
 
-// ErrReferenced is D21: the segment is still referenced, so it cannot be
+// ErrReferenced means the segment is still referenced, so it cannot be
 // archived.
 var ErrReferenced = errors.New("referenced")
 
-// ErrEmptyComposition is D24: managed=true was asked for on a composition
-// with no revision, or whose current render breaks D15.
+// ErrEmptyComposition means managed=true was asked for on a composition
+// with no revision, or whose current render breaks a size limit.
 var ErrEmptyComposition = errors.New("empty_composition")
 
-// ErrInstructionHistory is D23: the agent still has a composition, so it
+// ErrInstructionHistory means the agent still has a composition, so it
 // cannot be deleted.
 var ErrInstructionHistory = errors.New("instruction_history")
 
-// ErrShrink is D17: an agent-authored revision would shrink the rendered
+// ErrShrink means an agent-authored revision would shrink the rendered
 // body by more than half, which needs a human save.
 var ErrShrink = errors.New("shrink")
 
-// ConflictError is D18's payload: what the caller sent and what the database
+// ConflictError is the conflict payload: what the caller sent and what the database
 // holds now. The browser API renders it as
 // 409 {"error":"conflict","composition_rev":n,"segments":{"<id>":m}}.
 type ConflictError struct {

@@ -27,8 +27,8 @@ const (
 	ToolGetInstructions    = "get_agent_instructions"
 	ToolUpdateInstructions = "update_agent_instructions"
 	ToolImportInstructions = "import_agent_instructions"
-	// ToolShareInstruction adds or edits a rule in every agent's AGENTS.md
-	//. It is the one instruction tool that reaches past
+	// ToolShareInstruction adds or edits a rule in every agent's AGENTS.md.
+	// It is the one instruction tool that reaches past
 	// the caller, so it needs CapShare.
 	ToolShareInstruction = "share_instruction"
 	// Nebartva capabilities of read_skill and assign_skill (auth package).
@@ -42,7 +42,7 @@ const (
 // capType for this service; auth.HasGrant in production.
 type HasGrant func(r *http.Request, capType string) bool
 
-// ProfileDenied is D6: a profile identity ("<agent>@<profile>") has no
+// ProfileDenied is the profile rule: a profile identity ("<agent>@<profile>") has no
 // compositions of its own, so it gets no instruction resources and no
 // instruction tool.
 const ProfileDenied = "instructions are not available on a profile route: they belong to the root agent, edit them there"
@@ -104,7 +104,7 @@ type itemView struct {
 	Title string `json:"title,omitempty"`
 	Body  string `json:"body,omitempty"`
 	// SharedRev is the segment's current revision, the value edit_segment must
-	// send to fork from it. ForkRev is an override's own fork point (D19).
+	// send to fork from it. ForkRev is an override's own fork point.
 	SharedRev int `json:"shared_rev,omitempty"`
 	ForkRev   int `json:"fork_rev,omitempty"`
 }
@@ -312,7 +312,7 @@ func (d *Delivery) toolCall(r *http.Request, agent, name string, args json.RawMe
 }
 
 // instructionAccess rejects the two things every instruction tool must refuse
-// before it touches the database: a profile identity (D6) and a doc that is
+// before it touches the database: a profile identity and a doc that is
 // not one of the four.
 func instructionAccess(agent, doc string) error {
 	if IsProfile(agent) {
@@ -325,7 +325,7 @@ func instructionAccess(agent, doc string) error {
 }
 
 // getInstructions answers get_agent_instructions. size is in the doc's own
-// unit (D15): UTF-8 bytes for AGENTS.md, UTF-16 code units for a persona doc,
+// unit: UTF-8 bytes for AGENTS.md, UTF-16 code units for a persona doc,
 // which is what the agent must compare against limit.
 func (d *Delivery) getInstructions(ctx context.Context, agent, doc string) (getOut, error) {
 	comp, items, row, err := d.Engine.Store.CompositionWithItems(ctx, agent, doc, 0)
@@ -348,7 +348,7 @@ func (d *Delivery) getInstructions(ctx context.Context, agent, doc string) (getO
 	}
 	// A segment reference and an override carry the shared title, and a plain
 	// reference carries the shared body too, so the agent can read what it
-	// forks from and see how far its own fork has drifted (D19). A block comes
+	// forks from and see how far its own fork has drifted. A block comes
 	// back exactly as stored. Every item carries the ref an op addresses it by.
 	for _, it := range items {
 		v := itemView{Kind: it.Kind}

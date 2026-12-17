@@ -8,15 +8,15 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Compositions (D10, D15 to D24)
+// Compositions
 // ---------------------------------------------------------------------------
 
-// SaveComposition writes a whole new item list as one revision (the design's
-// PUT). expectedCompRev is the head the caller based its write on; a mismatch
-// is a D18 conflict that changes nothing and returns the current head. A
+// SaveComposition writes a whole new item list as one revision (the browser
+// API's PUT). expectedCompRev is the head the caller based its write on; a mismatch
+// is a conflict that changes nothing and returns the current head. A
 // composition is created here when it does not exist yet, which together with
-// Import is the only way one comes into being (D24). kind is human for a
-// browser save and agent for an MCP save; D17 applies to the latter.
+// Import is the only way one comes into being. kind is human for a
+// browser save and agent for an MCP save; the shrink guard applies to the latter.
 func (s *Store) SaveComposition(ctx context.Context, agent, doc string, expectedCompRev int, items []instructions.Item, by string, kind instructions.AuthorKind, note string) (MutationResult, error) {
 	var out MutationResult
 	if !instructions.IsDoc(doc) {
@@ -78,11 +78,11 @@ func (s *Store) SaveComposition(ctx context.Context, agent, doc string, expected
 	return out, nil
 }
 
-// ImportComposition creates a composition from one existing file (the design's
-// import_agent_instructions and 5.5's import route). It is allowed only while
+// ImportComposition creates a composition from one existing file (the
+// import_agent_instructions tool and the browser API's import route). It is allowed only while
 // the agent has no composition for doc, so a second import can never silently
-// replace curated content (D24). managed stays off: enabling it goes through
-// SetManaged, which checks D24 again.
+// replace curated content. managed stays off: enabling it goes through
+// SetManaged, which checks the render again.
 //
 // fromAgent is true for the MCP tool, whose import revision is unreviewed; a
 // browser import is created reviewed.
@@ -131,9 +131,9 @@ func (s *Store) ImportComposition(ctx context.Context, agent, doc, text, by stri
 	return out, nil
 }
 
-// SetManaged turns managed on or off (D24). managed=true is rejected with
+// SetManaged turns managed on or off. managed=true is rejected with
 // empty_composition unless the composition has at least one revision and its
-// current render passes D15, which is why an import and a first save are the
+// current render passes every size limit, which is why an import and a first save are the
 // only ways to get a deliverable composition. managed=false always works: an
 // agent that stops being served must not be trapped by its own content.
 func (s *Store) SetManaged(ctx context.Context, agent, doc string, managed bool, expectedCompRev int, by string) (MutationResult, error) {

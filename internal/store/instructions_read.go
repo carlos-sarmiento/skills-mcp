@@ -9,12 +9,12 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Block to segment, revert, review, reads (D10, D22, D23)
+// Block to segment, revert, review, reads
 // ---------------------------------------------------------------------------
 
 // BlockToSegment turns one block of an agent's composition into a shared
-// segment and replaces the block with a plain reference to it (D22). The new
-// segment starts unarchived at revision 1. expectedCompRev is required (D18);
+// segment and replaces the block with a plain reference to it. The new
+// segment starts unarchived at revision 1. expectedCompRev is required;
 // blockID is matched against the item list, so a stale dialog cannot turn the
 // wrong block into a shared segment.
 func (s *Store) BlockToSegment(ctx context.Context, agent, doc string, expectedCompRev int, blockID, segmentID, title, by string) (MutationResult, error) {
@@ -70,9 +70,9 @@ func (s *Store) BlockToSegment(ctx context.Context, agent, doc string, expectedC
 }
 
 // RevertComposition creates a new head revision whose item list is an older
-// revision's (D22). It never moves the head backwards: revs only grow, the
+// revision's. It never moves the head backwards: revs only grow, the
 // author kind is revert, and it is created reviewed, so the audit trail shows
-// who rolled the composition back and when. Because D17 exempts a revert, a
+// who rolled the composition back and when. Because the shrink guard exempts a revert, a
 // rollback stays available to the owner even when it drops most of a file.
 func (s *Store) RevertComposition(ctx context.Context, agent, doc string, expectedCompRev, toRev int, note, by string) (MutationResult, error) {
 	var out MutationResult
@@ -132,7 +132,7 @@ func (s *Store) MarkReviewed(ctx context.Context, agent, doc string, rev int, by
 
 // CompositionWithItems loads one composition, the items of one revision and
 // the current render. rev 0 means the current revision. This is what the
-// browser API and the MCP tools read (the design get_agent_instructions).
+// browser API and the MCP tools read (get_agent_instructions).
 func (s *Store) CompositionWithItems(ctx context.Context, agent, doc string, rev int) (instructions.Composition, []instructions.Item, instructions.RenderRow, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

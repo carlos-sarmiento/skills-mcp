@@ -84,7 +84,7 @@ func TestApplyAgentOps(t *testing.T) {
 	if comp.CurrentRev != before {
 		t.Fatalf("the conflict moved current_rev to %d, want %d", comp.CurrentRev, before)
 	}
-	// A stale shared_rev is D19's fork rule.
+	// A stale shared_rev breaks the fork rule.
 	staleSeg := fmt.Sprintf(`[{"op":"edit_segment","segment":"rules","shared_rev":%d,"body":"%s"}]`, seg.Rev+1, strings.Repeat("w", 420))
 	if _, err := s.ApplyAgentOps(ctx, "felix", "soul", comp.CurrentRev, opsOf(t, staleSeg), "agent:felix", "stale seg"); !errors.Is(err, instructions.ErrConflict) {
 		t.Fatalf("stale shared_rev = %v, want a conflict", err)
@@ -122,7 +122,7 @@ func TestApplyAgentOps(t *testing.T) {
 	}
 }
 
-// D17 applies to an agent's own op list: a cut of more than half the body is a
+// The shrink guard applies to an agent's own op list: a cut of more than half the body is a
 // shrink refusal that writes nothing, while the owner may make the same cut.
 func TestApplyAgentOpsShrink(t *testing.T) {
 	ctx := context.Background()

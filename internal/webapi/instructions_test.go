@@ -17,11 +17,11 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/store"
 )
 
-// Instruction routes in the browser (D25). These tests drive
+// Instruction routes in the browser. These tests drive
 // the whole handler, so a route that forgot the allow list fails here.
 
 // pad returns n bytes of predictable text, the same trick the store tests use
-// to push a body past a D15 limit.
+// to push a body past a size limit.
 func pad(n int) string {
 	const unit = "abcdefghij"
 	head := "[000000]"
@@ -104,8 +104,8 @@ func addAgent(t *testing.T, st *store.Store, id string) {
 	}
 }
 
-func tok(g *Gate, kind, subject string) string {
-	return g.Token(Human{Kind: kind, Issuer: g.Issuer, Subject: subject, Session: "sess-1"})
+func tok(g *Gate, subject string) string {
+	return g.Token(Human{Subject: subject})
 }
 
 // withWrite sets the two headers a browser write needs.
@@ -129,7 +129,7 @@ func jsonBody(v any) string {
 // call sends one request as the owner with a body and the CSRF headers.
 func call(srv http.Handler, g *Gate, method, path string, body any) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	r := req(method, path, withWrite(tok(g, "human", "carlos-sub")))
+	r := req(method, path, withWrite(tok(g, "carlos-sub")))
 	if body != nil {
 		r.Body = io.NopCloser(strings.NewReader(jsonBody(body)))
 	}
@@ -146,11 +146,10 @@ func segItem(seg string) map[string]any {
 	return map[string]any{"kind": "segment", "segment": seg}
 }
 
-// TestInstructionRoutesAreAdminOnly pins D25 from the outside: an agent browser
-// session is refused even on a GET, a person outside
-// browser.instruction_admin_groups is refused too, and only a member gets through. The group check in
-// gate.go already passed for all three, so these 403s are the instruction rule
-// and nothing else.
+// TestInstructionRoutesAreAdminOnly pins the admin-group rule from the outside: a person outside
+// browser.instruction_admin_groups is refused even on a GET, and only a member
+// gets through. The group check in gate.go already passed for both, so these
+// 403s are the instruction rule and nothing else.
 func TestInstructionRoutesAreAdminOnly(t *testing.T) {
 	g := adminGate()
 	srv, _, _ := instructionAPI(t, g)
@@ -183,26 +182,9 @@ func TestInstructionRoutesAreAdminOnly(t *testing.T) {
 	for _, p := range paths {
 		parts := strings.SplitN(p, " ", 2)
 		m, path := parts[0], parts[1]
-		// An agent's isolated browser, in the allowed group, holding a valid CSRF
-		// token: refused. On a GET the refusal must name the instruction rule,
-		// because a GET is otherwise something an agent session may do. On a
-		// write the gate's own agent rule answers first, which is the better
-		// message; either way the request never reaches an instruction handler.
 		w := httptest.NewRecorder()
-		srv.ServeHTTP(w, agentReq(m, path, withWrite(tok(g, "agent", "felix"))))
-		if w.Code != http.StatusForbidden {
-			t.Errorf("agent %s: %d %s, want 403", p, w.Code, w.Body)
-			continue
-		}
-		if m == "GET" && !strings.Contains(w.Body.String(), "instruction_admin_required") {
-			t.Errorf("agent %s: %s, want the body to name the instruction rule", p, w.Body)
-		}
-		if m != "GET" && !strings.Contains(w.Body.String(), "read_only") && !strings.Contains(w.Body.String(), "instruction_admin_required") {
-			t.Errorf("agent %s: %s, want an agent refusal", p, w.Body)
-		}
 		// A person who is not an instruction admin, with their own valid token.
-		w = httptest.NewRecorder()
-		other := tok(g, "human", "staff-member")
+		other := tok(g, "staff-member")
 		srv.ServeHTTP(w, req(m, path, func(r *http.Request) {
 			notAdmin(r)
 			withWrite(other)(r)
@@ -214,7 +196,7 @@ func TestInstructionRoutesAreAdminOnly(t *testing.T) {
 		// empty body makes most of them a 400 or 404, which is proof the gate
 		// let the request reach the handler.
 		w = httptest.NewRecorder()
-		srv.ServeHTTP(w, req(m, path, withWrite(tok(g, "human", "carlos-sub"))))
+		srv.ServeHTTP(w, req(m, path, withWrite(tok(g, "carlos-sub"))))
 		if w.Code == http.StatusForbidden {
 			t.Errorf("admin %s: refused with %s", p, w.Body)
 		}
@@ -236,7 +218,7 @@ func TestInstructionWritesNeedCSRF(t *testing.T) {
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, req("POST", "/api/segments", func(r *http.Request) {
 		r.Header.Set("Origin", "https://evil.example")
-		r.Header.Set(CSRFHeader, tok(g, "human", "carlos-sub"))
+		r.Header.Set(CSRFHeader, tok(g, "carlos-sub"))
 	}))
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "csrf_failed") {
 		t.Fatalf("wrong origin = %d %s", w.Code, w.Body)
@@ -244,7 +226,7 @@ func TestInstructionWritesNeedCSRF(t *testing.T) {
 	// A non-admin's write is answered by the admin rule, not the CSRF rule, so
 	// the reason a person sees is the one that applies to them.
 	w = httptest.NewRecorder()
-	other := tok(g, "human", "staff-member")
+	other := tok(g, "staff-member")
 	srv.ServeHTTP(w, req("POST", "/api/segments", func(r *http.Request) {
 		notAdmin(r)
 		withWrite(other)(r)
@@ -255,11 +237,11 @@ func TestInstructionWritesNeedCSRF(t *testing.T) {
 }
 
 // TestGateIsInstructionAdmin checks the group rule itself: an empty list
-// admits nobody, an agent session is refused whatever groups it carries, and
-// only a person in one of the listed groups gets through.
+// admits nobody, a caller without a subject is refused whatever groups it
+// carries, and only a person in one of the listed groups gets through.
 func TestGateIsInstructionAdmin(t *testing.T) {
 	g := gate()
-	carlos := Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Groups: []string{"admins", "instruction-admins"}}
+	carlos := Human{Subject: "carlos-sub", Groups: []string{"admins", "instruction-admins"}}
 	if g.IsInstructionAdmin(carlos) {
 		t.Fatal("an empty group list admitted someone")
 	}
@@ -267,24 +249,23 @@ func TestGateIsInstructionAdmin(t *testing.T) {
 	if !g.IsInstructionAdmin(carlos) {
 		t.Fatal("a member of the instruction admin group was refused")
 	}
-	// An agent browser session carrying the admin group gets nothing: the kind
-	// is checked first (D25).
-	if g.IsInstructionAdmin(Human{Kind: "agent", Issuer: AgentIssuer, Subject: "felix", Groups: []string{"instruction-admins"}}) {
-		t.Fatal("an agent session was admitted as an instruction admin")
+	// No verified subject, no access, whatever the groups say.
+	if g.IsInstructionAdmin(Human{Groups: []string{"instruction-admins"}}) {
+		t.Fatal("a caller without a subject was admitted as an instruction admin")
 	}
 	// allowed_groups alone is not enough.
-	if g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "staff-member", Groups: []string{"admins"}}) {
+	if g.IsInstructionAdmin(Human{Subject: "staff-member", Groups: []string{"admins"}}) {
 		t.Fatal("a person outside the instruction admin group was admitted")
 	}
 	g.InstructionAdminGroups = append(g.InstructionAdminGroups, "ops")
-	if !g.IsInstructionAdmin(Human{Kind: "human", Issuer: g.Issuer, Subject: "o", Groups: []string{"ops"}}) {
+	if !g.IsInstructionAdmin(Human{Subject: "o", Groups: []string{"ops"}}) {
 		t.Fatal("the group list does not behave as a list")
 	}
 }
 
 // TestPromoteThroughTheAPI covers what the API must do around a promote: the
 // persisted segment revision, promoted_from, the followers that get notified,
-// and the 409 that names the heads when the operator's dialog is stale (D18, D20).
+// and the 409 that names the heads when the operator's dialog is stale.
 func TestPromoteThroughTheAPI(t *testing.T) {
 	g := adminGate()
 	srv, st, notified := instructionAPI(t, g)
@@ -324,7 +305,7 @@ func TestPromoteThroughTheAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if conf.Error != "conflict" || conf.CompRev != 2 || conf.Segs["red-lines"] != 1 {
-		t.Fatalf("D18 body = %s, want the current heads", w.Body)
+		t.Fatalf("conflict body = %s, want the current heads", w.Body)
 	}
 	if *notified != nil {
 		t.Fatalf("a refused promote notified %v", *notified)
@@ -356,7 +337,7 @@ func TestPromoteThroughTheAPI(t *testing.T) {
 	}
 	// Everyone whose render text actually moved was notified: oli, whose
 	// shared body moved underneath it. felix is not on the list because its
-	// text did not change, only the kind of the item, so D10 appended no
+	// text did not change, only the kind of the item, so no render row was appended
 	// render for it and there is nothing to tell it.
 	got := map[string]bool{}
 	for _, a := range *notified {
@@ -452,10 +433,10 @@ func TestBlockToSegmentIsAtomic(t *testing.T) {
 	if its[1].Kind != instructions.KindBlock || its[1].ID != other {
 		t.Fatalf("the other block moved or vanished: %+v", its[1])
 	}
-	// Only the item kind changed, so D10 adds no render row: the agent is not
+	// Only the item kind changed, so no render row is added: the agent is not
 	// disturbed for identical text.
 	if row.Seq != 1 {
-		t.Fatalf("renders after block-to-segment = %d, want 1 (D10)", row.Seq)
+		t.Fatalf("renders after block-to-segment = %d, want 1", row.Seq)
 	}
 	// An unknown block id is a 409 naming the block, not a 500, and the head
 	// does not move.
@@ -533,7 +514,7 @@ func TestReviewRevertThroughTheAPI(t *testing.T) {
 		t.Fatalf("revert result = %+v, want a new head and a new render", mut)
 	}
 	// The persisted revision carries the older item list, the revert author
-	// kind, and is reviewed the moment it lands (D22).
+	// kind, and is reviewed the moment it lands.
 	revs, err := st.CompositionRevisions(ctx(t), "felix", "agents", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -596,8 +577,8 @@ func TestReviewRevertThroughTheAPI(t *testing.T) {
 }
 
 // TestSaveBarAnswers covers what the Save bar hits: the 409 shape the Reload
-// action needs (D18), the 422 that lists oversized renders (D16), the shrink
-// guard (D17), and the caller errors.
+// action needs, the 422 that lists oversized renders, the shrink
+// guard, and the caller errors.
 func TestSaveBarAnswers(t *testing.T) {
 	g := adminGate()
 	srv, st, notified := instructionAPI(t, g)
@@ -609,7 +590,7 @@ func TestSaveBarAnswers(t *testing.T) {
 	if w := put(map[string]any{"expected_comp_rev": 4, "note": "x", "items": []any{blockItem(newBlockID(t), "A", pad(400))}}); w.Code != http.StatusConflict {
 		t.Fatalf("create with a stale head = %d %s, want 409", w.Code, w.Body)
 	}
-	// A save with no note is refused: D14 wants a reason for every human save.
+	// A save with no note is refused: every human save needs a reason.
 	if w := put(map[string]any{"expected_comp_rev": 0, "items": []any{blockItem(newBlockID(t), "A", pad(400))}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("save without a note = %d %s, want 400", w.Code, w.Body)
 	}
@@ -639,20 +620,20 @@ func TestSaveBarAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if conf.Error != "conflict" || conf.CompRev != 1 {
-		t.Fatalf("D18 body = %s", w.Body)
+		t.Fatalf("conflict body = %s", w.Body)
 	}
 	if *notified != nil {
 		t.Fatalf("a refused save notified %v", *notified)
 	}
-	// An oversized body is D16's 422 with the limit code.
+	// An oversized body is a 422 with the limit code.
 	if w := put(map[string]any{"expected_comp_rev": 1, "note": "too big", "items": []any{blockItem(newBlockID(t), "A", pad(instructions.BodyMax+1))}}); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "limit") {
 		t.Fatalf("oversized save = %d %s, want 422 limit", w.Code, w.Body)
 	}
-	// A shrinking save from the browser is allowed: D17 guards the agent tools
+	// A shrinking save from the browser is allowed: the shrink guard covers the agent tools
 	// only, precisely so the owner always has a way to cut a file down. The
 	// result still reports the size, which is what the bar shows.
 	if w := put(map[string]any{"expected_comp_rev": 1, "note": "shrink", "items": []any{blockItem(newBlockID(t), "A", pad(300))}}); w.Code != http.StatusOK {
-		t.Fatalf("shrinking human save = %d %s, want 200: D17 is agent-only", w.Code, w.Body)
+		t.Fatalf("shrinking human save = %d %s, want 200: the shrink guard is agent-only", w.Code, w.Body)
 	}
 	// Preview answers without writing and reports the same limit trouble,
 	// which is how the UI can warn while the owner types. The count before and
@@ -770,7 +751,7 @@ func TestSaveBarAnswers(t *testing.T) {
 }
 
 // TestInstructionConfigServesTheLimits is why the UI holds no numbers of its
-// own: every D15 value comes from this one route.
+// own: every size limit comes from this one route.
 func TestInstructionConfigServesTheLimits(t *testing.T) {
 	g := adminGate()
 	srv, _, _ := instructionAPI(t, g)
@@ -803,7 +784,7 @@ func TestInstructionConfigServesTheLimits(t *testing.T) {
 		d := cfg.Docs[doc]
 		if d.Max != instructions.Max(doc) || d.Warn != instructions.Warn(doc) ||
 			d.MinBody != instructions.MinBody(doc) || d.Unit != instructions.Unit(doc) {
-			t.Fatalf("doc %s = %+v, want the D15 numbers", doc, d)
+			t.Fatalf("doc %s = %+v, want the configured limits", doc, d)
 		}
 	}
 	if cfg.BodyMax != instructions.BodyMax || cfg.PersonaTotal != instructions.PersonaTotalMax || cfg.PageDefault != 50 {
@@ -815,7 +796,7 @@ func TestInstructionConfigServesTheLimits(t *testing.T) {
 }
 
 // TestStatusCandidatesAndArchive checks the read routes the Agents screen and
-// the Make-shared affordance use, the paging rule, and D21's archive answers.
+// the Make-shared affordance use, the paging rule, and the archive answers.
 func TestStatusCandidatesAndArchive(t *testing.T) {
 	g := adminGate()
 	srv, st, _ := instructionAPI(t, g)
@@ -895,7 +876,7 @@ func TestStatusCandidatesAndArchive(t *testing.T) {
 			t.Fatalf("candidate hit lacks the block to make shared: %+v", it)
 		}
 	}
-	// Archive, then try to reference it: D21 answers segment_archived.
+	// Archive, then try to reference it: the server answers segment_archived.
 	if w := call(srv, g, "POST", "/api/segments", map[string]any{"id": "temp", "title": "Temp", "body": pad(300)}); w.Code != 200 {
 		t.Fatalf("create segment = %d %s", w.Code, w.Body)
 	}
@@ -920,7 +901,7 @@ func TestStatusCandidatesAndArchive(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "referenced") {
 		t.Fatalf("archive a referenced segment = %d %s, want 409 referenced", w.Code, w.Body)
 	}
-	// A stale expected_rev on a segment write is D18's conflict.
+	// A stale expected_rev on a segment write is a conflict.
 	if w := call(srv, g, "PUT", "/api/segments/temp", map[string]any{"expected_rev": 9, "title": "Temp", "body": pad(320)}); w.Code != http.StatusConflict {
 		t.Fatalf("stale segment edit = %d %s, want 409", w.Code, w.Body)
 	}

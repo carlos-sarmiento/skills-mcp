@@ -10,8 +10,8 @@ import (
 
 // Item is one entry of a composition's item list. Exactly one form is
 // stored; Kind picks the fields that matter, and MarshalJSON writes only
-// those, so a round trip through the database keeps the JSON shape of
-// the design exactly.
+// those, so a round trip through the database keeps the documented JSON
+// shape exactly.
 //
 //   - {"kind":"segment","segment":"<id>"}
 //   - {"kind":"override","segment":"<id>","fork_rev":<int>,"body":"<md>"}
@@ -83,7 +83,7 @@ func MarshalItems(items []Item) (string, error) {
 	return string(b), nil
 }
 
-// ValidateItems enforces the schema rules of the design: a known kind, the
+// ValidateItems enforces the item schema rules: a known kind, the
 // fields that kind needs, and one reference per segment id across the list.
 func ValidateItems(items []Item) error {
 	seen := map[string]bool{}

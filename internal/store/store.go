@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS herald_outbox (
 -- Composed agent instructions. Revisions and renders are
 -- append-only; the only update is setting reviewed_* on a composition
 -- revision. Compositions reference agents with no cascade, so an agent with
--- instruction history cannot be deleted (D23).
+-- instruction history cannot be deleted.
 CREATE TABLE IF NOT EXISTS segments (
   id TEXT PRIMARY KEY,                   -- ^[a-z0-9][a-z0-9-]{1,47}$
   title TEXT NOT NULL,                   -- 1..80 code points
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS segment_revisions (
   PRIMARY KEY (segment_id, rev)
 );
 CREATE TABLE IF NOT EXISTS compositions (
-  agent_id TEXT NOT NULL REFERENCES agents(id),   -- no cascade (D23)
+  agent_id TEXT NOT NULL REFERENCES agents(id),   -- no cascade
   doc TEXT NOT NULL CHECK (doc IN ('agents','soul','identity','user')),
   managed INTEGER NOT NULL DEFAULT 0,
   current_rev INTEGER NOT NULL CHECK (current_rev >= 1),
@@ -634,7 +634,7 @@ func (s *Store) AddAgent(ctx context.Context, id, by string) error {
 }
 
 // RemoveAgent deletes an agent and its assignments. An agent with any
-// composed instruction history cannot be deleted (D23): its compositions,
+// composed instruction history cannot be deleted: its compositions,
 // revisions and renders are kept, and deleting the agent would leave rows
 // whose agent no longer exists or silently drop an audit trail the owner curated.
 // webapi maps this to 409 instruction_history.

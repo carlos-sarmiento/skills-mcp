@@ -9,18 +9,18 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Agent ops (the design's update_agent_instructions)
+// Agent ops (the update_agent_instructions MCP tool)
 // ---------------------------------------------------------------------------
 
 // ApplyAgentOps applies an agent's ordered ops to one composition as a single
 // agent-authored revision, or nothing at all: every op is validated and
 // applied in memory first, and the one write path every item mutation shares
-// (txSaveItems) then re-checks the D15 limits, the D17 shrink guard and the
-// D18 head inside the same transaction. kind is always agent here, so D17
-// always applies; a large cut is the operator's to make in the browser.
+// (txSaveItems) then re-checks the size limits, the shrink guard and the
+// expected head inside the same transaction. kind is always agent here, so the
+// shrink guard always applies; a large cut is the operator's to make in the browser.
 //
 // Agents may add, edit, remove and move blocks, and edit or restore segments.
-// They may never add or remove a segment reference: that is D19's rule, and
+// They may never add or remove a segment reference: that is the override rule, and
 // the ops list has no operation that could.
 func (s *Store) ApplyAgentOps(ctx context.Context, agent, doc string, expectedCompRev int, ops []instructions.Op, by, note string) (MutationResult, error) {
 	var out MutationResult
@@ -192,7 +192,7 @@ func opEditSegment(items *[]instructions.Item, op instructions.Op, head segHead)
 	}
 	cur := (*items)[i]
 	if cur.Kind == instructions.KindSegment {
-		// D19: a plain reference forks from the revision the agent saw, so an
+		// A plain reference forks from the revision the agent saw, so an
 		// agent that read rev 4 cannot fork from it after it moved to 5.
 		if op.SharedRev != seg.Rev {
 			return &instructions.ConflictError{
@@ -204,7 +204,7 @@ func opEditSegment(items *[]instructions.Item, op instructions.Op, head segHead)
 		return nil
 	}
 	// An existing override keeps its fork_rev, so drift against the shared body
-	// keeps growing (D19), and its shared_rev is not checked.
+	// keeps growing, and its shared_rev is not checked.
 	(*items)[i] = instructions.Item{Kind: instructions.KindOverride, Segment: op.Segment, ForkRev: cur.ForkRev, Body: *op.Body}
 	return nil
 }

@@ -9,11 +9,11 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Overrides, promote, blocks and reverts (D19, D20, D21, D22)
+// Overrides, promote, blocks and reverts
 // ---------------------------------------------------------------------------
 
 // txLoadComposition loads a composition and its current items, or a not-found
-// error. expectedCompRev, when at least 0, is checked against the head (D18).
+// error. expectedCompRev, when at least 0, is checked against the head.
 func (s *Store) txLoadComposition(ctx context.Context, tx *sql.Tx, agent, doc string, expectedCompRev int) (instructions.Composition, []instructions.Item, error) {
 	comp, exists, err := s.txComposition(ctx, tx, agent, doc)
 	if err != nil {
@@ -82,12 +82,12 @@ func (s *Store) txSaveItems(ctx context.Context, tx *sql.Tx, agent, doc string, 
 	return out, tx.Commit()
 }
 
-// EditSegmentOverride is an agent's edit of a segment (D19
-// edit_segment). On a plain reference it creates an override whose fork_rev
+// EditSegmentOverride is an agent's edit of a segment (the
+// edit_segment op). On a plain reference it creates an override whose fork_rev
 // is the shared revision the agent observed; sharedRev must equal the current
 // revision, or the write is a conflict. On an existing override it replaces
-// the body and leaves fork_rev alone, so drift keeps growing (D19). kind is
-// agent for the MCP tool and human for a browser edit; D17 applies to agent.
+// the body and leaves fork_rev alone, so drift keeps growing. kind is
+// agent for the MCP tool and human for a browser edit; the shrink guard applies to agent.
 func (s *Store) EditSegmentOverride(ctx context.Context, agent, doc string, expectedCompRev int, segment string, sharedRev int, body, by string, kind instructions.AuthorKind, note string) (MutationResult, error) {
 	var out MutationResult
 	b, err := instructions.Normalize(body)
@@ -134,8 +134,8 @@ func (s *Store) EditSegmentOverride(ctx context.Context, agent, doc string, expe
 }
 
 // DiscardOverride turns an override back into a plain reference, so the
-// composition renders the segment's current revision again (the design
-// restore_segment and 5.5 discard-override). kind is agent for the agent tool
+// composition renders the segment's current revision again (the
+// restore_segment agent op and the browser's discard-override route). kind is agent for the agent tool
 // and human for the browser.
 func (s *Store) DiscardOverride(ctx context.Context, agent, doc string, expectedCompRev int, segment, by string, kind instructions.AuthorKind, note string) (MutationResult, error) {
 	var out MutationResult

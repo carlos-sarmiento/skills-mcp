@@ -14,7 +14,7 @@ func TestCanonical(t *testing.T) {
 		"https://skills.example.com":      "https://skills.example.com",
 		"https://skills.example.com/":     "https://skills.example.com",
 		"https://skills.example.com:8443": "https://skills.example.com:8443",
-		"https://[::ffff:7f00:1]":        "https://[::ffff:7f00:1]",
+		"https://[::ffff:7f00:1]":         "https://[::ffff:7f00:1]",
 	} {
 		if got, err := Canonical(in); err != nil || got != want {
 			t.Errorf("Canonical(%q) = %q, %v; want %q", in, got, err, want)
@@ -26,9 +26,9 @@ func TestCanonical(t *testing.T) {
 		"https://skills.example.com:443":  "https://skills.example.com",
 		"https://skills.example.com:0443": "https://skills.example.com",
 		"https://%73kills.example.com":    "https://skills.example.com",
-		"https://0x7f.1":                 "https://127.0.0.1",
-		"https://éß.example":             "https://xn--zcat.example",
-		"https://İ.example":              "https://xn--i-9bb.example",
+		"https://0x7f.1":                  "https://127.0.0.1",
+		"https://éß.example":              "https://xn--zcat.example",
+		"https://İ.example":               "https://xn--i-9bb.example",
 	} {
 		_, err := Canonical(in)
 		if err == nil || !strings.Contains(err.Error(), `use "`+use+`"`) {
@@ -98,10 +98,10 @@ func TestIPv6LookalikesAreRefused(t *testing.T) {
 
 func TestCanonicalHost(t *testing.T) {
 	for in, want := range map[string]string{
-		"[2001:db8::1]":              "[2001:db8::1]",
-		"2001:db8::1":                "[2001:db8::1]",
-		"[2001:DB8::1]:443":          "[2001:db8::1]",
-		"[::ffff:192.0.2.2]":    "[::ffff:c000:202]",
+		"[2001:db8::1]":           "[2001:db8::1]",
+		"2001:db8::1":             "[2001:db8::1]",
+		"[2001:DB8::1]:443":       "[2001:db8::1]",
+		"[::ffff:192.0.2.2]":      "[::ffff:c000:202]",
 		"skills.example.com":      "skills.example.com",
 		"SKILLS.example.com":      "skills.example.com",
 		"skills.example.com:443":  "skills.example.com",
@@ -125,7 +125,7 @@ func TestHostOfDropsThePort(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://skills.example.com":      "skills.example.com",
 		"https://skills.example.com:8443": "skills.example.com",
-		"https://[::1]:8443":             "[::1]",
+		"https://[::1]:8443":              "[::1]",
 	} {
 		if got := HostOf(in); got != want {
 			t.Errorf("HostOf(%q) = %q, want %q", in, got, want)

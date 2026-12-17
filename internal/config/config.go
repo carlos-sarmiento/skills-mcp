@@ -58,26 +58,33 @@ type Poll struct {
 	GitHub   Duration `yaml:"github"`
 }
 
-// Browser is the forward-auth gateway browser contract.
+// Browser is the forward-auth gateway's identity-header contract. The
+// gateway (Authelia, Authentik, oauth2-proxy, ...) signs the user in and sets
+// the identity headers; skills-mcp trusts them only from TrustedProxyIPs.
 type Browser struct {
 	// InstructionAdminGroups are the gateway groups allowed on every
-	// /api/segments*, /api/compositions* and /api/instructions* route (D25).
+	// /api/segments*, /api/compositions* and /api/instructions* route.
 	// Access is by group, never by subject. The list is
 	// required and may not be empty, so the instruction surface can never come
 	// up open to everyone in allowed_groups.
 	InstructionAdminGroups []string `yaml:"instruction_admin_groups"`
-	// Host is retained for compatibility with deployed configuration and is still
-	// validated: it must name the host public_origin carries. It no longer accepts
-	// or refuses a request: behind the reverse proxy the trusted proxy socket peer is the
-	// whole trust boundary, and a Host comparison only adds aliases, internal
-	// names and ports as failure modes without adding any trust.
-	Host            string   `yaml:"host"`
-	Issuer          string   `yaml:"issuer"`
-	TrustedProxyIPs []string `yaml:"trusted_proxy_ips"`
-	AllowedGroups   []string `yaml:"allowed_groups"`
+	TrustedProxyIPs        []string `yaml:"trusted_proxy_ips"`
+	AllowedGroups          []string `yaml:"allowed_groups"`
+	// Headers is optional; each unset name takes its default.
+	Headers BrowserHeaders `yaml:"headers"`
 }
 
-// Scan is the the model gateway (OpenAI-compatible) client used to review GitHub skills.
+// BrowserHeaders names the identity headers. User and Groups must be on every
+// request; Email and Name are read when present, and "none" turns either off.
+type BrowserHeaders struct {
+	User           string `yaml:"user"`            // default Remote-User
+	Email          string `yaml:"email"`           // default Remote-Email
+	Name           string `yaml:"name"`            // default Remote-Name
+	Groups         string `yaml:"groups"`          // default Remote-Groups
+	GroupSeparator string `yaml:"group_separator"` // default ","
+}
+
+// Scan is the model gateway (OpenAI-compatible) client used to review GitHub skills.
 type Scan struct {
 	BaseURL string   `yaml:"base_url"`
 	APIKey  string   `yaml:"api_key"`
@@ -108,7 +115,10 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-var groupName = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+var (
+	groupName  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+	headerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+)
 
 // Load reads, decodes (unknown keys rejected) and validates path.
 func Load(path string) (*Config, error) {
@@ -192,19 +202,32 @@ func (c *Config) validate() error {
 		}
 		c.proxies = append(c.proxies, addr)
 	}
-	// browser.host no longer admits a request, but it stays required and is
-	// validated against public_origin's host in the same browser serialization,
-	// so both keys name one host and no typo hides behind an unused field.
-	req("browser.host", c.Browser.Host)
-	if strings.TrimSpace(c.Browser.Host) != "" && c.origin != "" {
-		host, err := origin.CanonicalHost(c.Browser.Host)
-		if err != nil {
-			errs = append(errs, err)
-		} else if host != origin.HostOf(c.origin) {
-			errs = append(errs, errors.New("browser.host: must be the host of public_origin"))
+	hd := &c.Browser.Headers
+	for _, f := range []struct {
+		key string
+		v   *string
+		def string
+	}{{"user", &hd.User, "Remote-User"}, {"email", &hd.Email, "Remote-Email"}, {"name", &hd.Name, "Remote-Name"}, {"groups", &hd.Groups, "Remote-Groups"}} {
+		optional := f.key == "email" || f.key == "name"
+		switch {
+		case *f.v == "":
+			*f.v = f.def
+		case *f.v == "none" && optional:
+			*f.v = ""
+		case *f.v == "none":
+			errs = append(errs, fmt.Errorf("browser.headers.%s cannot be none", f.key))
+		case !headerName.MatchString(*f.v):
+			// Startup errors reach the logs, so the value is not repeated.
+			errs = append(errs, fmt.Errorf("browser.headers.%s is not a header name", f.key))
 		}
 	}
-	req("browser.issuer", c.Browser.Issuer)
+	switch hd.GroupSeparator {
+	case "":
+		hd.GroupSeparator = ","
+	case ",", "|", ";", " ":
+	default:
+		errs = append(errs, errors.New("browser.headers.group_separator must be one of , | ; or a space"))
+	}
 	if len(c.Browser.AllowedGroups) == 0 {
 		errs = append(errs, errors.New("browser.allowed_groups must list at least one group"))
 	}
@@ -213,7 +236,7 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("browser.allowed_groups: %q is not a valid group name", g))
 		}
 	}
-	// D25: the instruction surface is narrower than the admin UI, so it needs
+	// The instruction surface is narrower than the admin UI, so it needs
 	// its own groups. An empty or missing list stops startup rather than
 	// leaving the routes open to everyone in allowed_groups.
 	if len(c.Browser.InstructionAdminGroups) == 0 {

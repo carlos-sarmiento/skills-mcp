@@ -103,8 +103,8 @@ func TestShareSegmentEditsOnlySharedRules(t *testing.T) {
 	}
 }
 
-// TestShareSegmentLimitRollsBack: one AGENTS.md pushed over D15 rejects the
-// whole share, leaving no segment and no revision anywhere (D16).
+// TestShareSegmentLimitRollsBack: one AGENTS.md pushed over its size limit rejects the
+// whole share, leaving no segment and no revision anywhere.
 func TestShareSegmentLimitRollsBack(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)

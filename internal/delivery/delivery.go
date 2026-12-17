@@ -85,7 +85,7 @@ func (d *Delivery) server(agent string) *agentServer {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "skills-mcp", Version: d.Version}, &mcp.ServerOptions{Instructions: serverInstructions, Capabilities: caps})
 	registerTools(srv)
 	// One template routes every parseable render URI to the reader, current or
-	// not. A render is immutable (D10), so the bridge must still read r7 after
+	// not. A render is immutable, so the bridge must still read r7 after
 	// r8 replaced it in the listing: syncLocked replaces the registered URIs,
 	// and this keeps the old ones answerable. Templates are listed under
 	// resources/templates, never under resources/list, so what the bridge
@@ -235,7 +235,7 @@ func (d *Delivery) reader(agent string, ref fileRef) mcp.ResourceHandler {
 
 // instructionReader serves the manifest or one stored render. A render is
 // addressed by its own seq and digest, so it is immutable: reading a seq that
-// is no longer current returns exactly the text stored for that seq (D10). The
+// is no longer current returns exactly the text stored for that seq. The
 // read is recorded in render_reads, which is how the browser can tell whether
 // the agent has picked up the current render.
 func (d *Delivery) instructionReader(agent string, ref instrRef) mcp.ResourceHandler {

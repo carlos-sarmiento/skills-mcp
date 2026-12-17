@@ -124,9 +124,9 @@ func TestPerAgentResourcesAndListChanged(t *testing.T) {
 	if caps.Resources == nil || !caps.Resources.ListChanged || caps.Extensions[SkillsExtension] == nil {
 		t.Fatalf("capabilities = %+v", caps)
 	}
-	// D11: every root identity is served the manifest, whether or not anything
+	// Every root identity is served the manifest, whether or not anything
 	// is managed, so the bridge can always tell the difference between "no
-	// managed docs" and "not a source" (D13). Skills follow it.
+	// managed docs" and "not a source". Skills follow it.
 	if got := uris(t, felix); got != "instructions://compose/manifest.json,skill://kit/alpha/SKILL.md,skill://kit/alpha/refs/a%20b.md" {
 		t.Fatalf("felix resources = %s", got)
 	}

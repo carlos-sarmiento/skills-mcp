@@ -13,9 +13,8 @@ import (
 )
 
 // auditTx appends an audit record inside tx, so the record commits with the
-// change it describes and vanishes when that change is rolled back (plan
-// the design). The plain Audit stays for events that are not part of a
-// larger write. detail must be JSON-marshalable and must never hold a body
+// change it describes and vanishes when that change is rolled back. The
+// plain Audit stays for events that are not part of a larger write. detail must be JSON-marshalable and must never hold a body
 // or a token: instruction audits carry ids, revisions, causes and sizes.
 func (s *Store) auditTx(ctx context.Context, tx *sql.Tx, principal, action string, detail any) error {
 	b, err := json.Marshal(detail)
@@ -27,12 +26,12 @@ func (s *Store) auditTx(ctx context.Context, tx *sql.Tx, principal, action strin
 }
 
 // ---------------------------------------------------------------------------
-// Composed agent instructions (the design to 5.3).
+// Composed agent instructions: segments, compositions, renders and reviews.
 //
 // Every mutation is one transaction that validates, renders, writes the
 // segment and composition rows and appends its own audit row, so nothing is
 // ever half-applied. A render row is appended only when the rendered text
-// changed (D10), and a limit breach anywhere rejects the whole write (D16).
+// changed, and a limit breach anywhere rejects the whole write.
 // Notifying agents is the caller's job after the commit: Changed lists
 // exactly which (agent, doc) pairs moved.
 // ---------------------------------------------------------------------------
@@ -49,14 +48,14 @@ type MutationResult struct {
 	CompRev     int    // composition revision now current, 0 when none was added
 	SegmentRev  int    // segment revision now current, 0 when no segment was touched
 	Render      int    // current render seq
-	Size        int    // current render size, in the doc's unit (D15)
+	Size        int    // current render size, in the doc's unit
 	Digest      string // current render digest
-	RenderAdded bool   // a render row was appended (D10)
+	RenderAdded bool   // a render row was appended
 	Changed     []ChangedDoc
 	Violations  []instructions.LimitViolation
 }
 
-// limitErr turns a batch of violations into the D16 rejection, or nil.
+// limitErr turns a batch of violations into the whole-write limit rejection, or nil.
 func limitErr(vs []instructions.LimitViolation) error {
 	if len(vs) == 0 {
 		return nil
@@ -212,8 +211,8 @@ func (s *Store) txCurrentComps(ctx context.Context, tx *sql.Tx) ([]currentComp, 
 }
 
 // plainFollowers returns the compositions that reference segment as a plain
-// reference, so their render moves when the segment changes (D16). An
-// override holder is not a follower: its render does not move (D19).
+// reference, so their render moves when the segment changes. An
+// override holder is not a follower: its render does not move.
 func plainFollowers(comps []currentComp, segment string) []currentComp {
 	var out []currentComp
 	for _, c := range comps {
@@ -228,7 +227,7 @@ func plainFollowers(comps []currentComp, segment string) []currentComp {
 }
 
 // anyReferences returns "agent/doc" for every composition whose current
-// revision references segment in any form, plain or override (D21).
+// revision references segment in any form, plain or override.
 func anyReferences(comps []currentComp, segment string) []string {
 	var out []string
 	for _, c := range comps {
@@ -255,7 +254,7 @@ func segmentRefs(items []instructions.Item) []string {
 }
 
 // checkSegmentRefs validates an item list and requires that every segment it
-// references exists and is not archived (D21, D22).
+// references exists and is not archived.
 func (s *Store) checkSegmentRefs(ctx context.Context, tx *sql.Tx, items []instructions.Item) (map[string]instructions.SegmentRev, error) {
 	if err := instructions.ValidateItems(items); err != nil {
 		return nil, err
@@ -292,10 +291,10 @@ type renderPlan struct {
 	changed    bool
 }
 
-// planRender renders items for (agent, doc) and applies D15 to the result,
+// planRender renders items for (agent, doc) and applies the size limits to the result,
 // including the three persona docs together. seq is the caller's current max
 // plus one and is dropped again when the body equals the current render's
-// body (D10).
+// body.
 func (s *Store) planRender(ctx context.Context, tx *sql.Tx, agent, doc string, compRev int, items []instructions.Item, cause, causeRef string, segs map[string]instructions.SegmentRev) (*renderPlan, []instructions.LimitViolation, error) {
 	curSeq, err := s.txMaxSeq(ctx, tx, agent, doc)
 	if err != nil {
@@ -324,7 +323,7 @@ func (s *Store) planRender(ctx context.Context, tx *sql.Tx, agent, doc string, c
 }
 
 // appendRenderRow writes one planned render, and does nothing when the text
-// did not change (D10).
+// did not change.
 func (s *Store) appendRenderRow(ctx context.Context, tx *sql.Tx, p *renderPlan) error {
 	if p.seq == 0 {
 		return nil

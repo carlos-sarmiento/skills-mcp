@@ -23,7 +23,7 @@ const ROUTES: { id: Route; label: string; icon: 'info' | 'viewColumns' | 'upload
   { id: 'sources', label: 'Sources', icon: 'upload' },
   { id: 'agents', label: 'Agents', icon: 'wrench' },
   // Instructions is shown only when /api/instructions/config answers 200, i.e.
-  // when this person is in browser.instruction_admin_groups (D25). A nav item
+  // when this person is in browser.instruction_admin_groups. A nav item
   // that always answered 403 would be worse than none.
   { id: 'instructions', label: 'Instructions', icon: 'copy' },
   { id: 'activity', label: 'Activity', icon: 'clock' },

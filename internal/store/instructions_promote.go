@@ -14,18 +14,18 @@ func segmentRefAt(id string, rev int) string {
 }
 
 // ---------------------------------------------------------------------------
-// Promote, block-to-segment, revert and review (D16, D20, D21, D22)
+// Promote, block-to-segment, revert and review
 // ---------------------------------------------------------------------------
 
 // PromoteSegment takes an agent's override body and makes it the shared
-// segment revision, then turns that agent's item back into a plain reference
-// (D20). Both heads the caller based the write on are required and compared
-// (D18). The new segment revision records promoted_from as
+// segment revision, then turns that agent's item back into a plain reference.
+// Both heads the caller based the write on are required and compared.
+// The new segment revision records promoted_from as
 // <agent>/<doc>@<comp_rev>, the only place that link is kept.
 //
 // Every other plain follower is re-rendered in the same transaction, and any
-// limit breach rejects the whole write (D16). Other agents' overrides are left
-// alone, which is what keeps D19 and D20 from fighting.
+// limit breach rejects the whole write. Other agents' overrides are left
+// alone, which is what keeps overrides and promotion from fighting.
 func (s *Store) PromoteSegment(ctx context.Context, agent, doc string, expectedCompRev, expectedSegmentRev int, segment, by string) (MutationResult, error) {
 	var out MutationResult
 	tx, err := s.db.BeginTx(ctx, nil)

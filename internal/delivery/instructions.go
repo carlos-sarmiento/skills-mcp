@@ -27,7 +27,7 @@ type instrRef struct {
 //   - one URI per managed doc's current render, fingerprinted "seq:digest".
 //
 // A profile identity ("<agent>@<profile>", served on /mcp/p/{profile}) gets
-// none: compositions belong to the root agent (D6), and a profile that could
+// none: compositions belong to the root agent, and a profile that could
 // read or rewrite them would rewrite its parent's files.
 func (d *Delivery) instructionResources(agent string) (map[string]instrRef, error) {
 	if IsProfile(agent) {
@@ -64,7 +64,7 @@ func (d *Delivery) instructionResources(agent string) (map[string]instrRef, erro
 }
 
 // renderFingerprint identifies one render's exact content: a new render of the
-// same size and digest never happens (D10 appends only when the body changed),
+// same size and digest never happens (a render row is appended only when the body changed),
 // so "seq:digest" is enough to decide whether the resource must be re-registered.
 func renderFingerprint(ref instructions.RenderRef) string {
 	return strconv.Itoa(ref.Render) + ":" + ref.Digest
@@ -94,7 +94,7 @@ func (d *Delivery) NotifyInstructions(agents ...string) {
 }
 
 // IsProfile reports whether an identity is a profile of an agent rather than a
-// root agent (D6). Profiles are "<agent>@<profile>" and come from
+// root agent. Profiles are "<agent>@<profile>" and come from
 // /mcp/p/{profile}; no agent id may hold an "@".
 func IsProfile(identity string) bool {
 	return strings.Contains(identity, "@")

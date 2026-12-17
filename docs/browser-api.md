@@ -1,16 +1,29 @@
 # Browser API
 
-The admin UI calls these routes on the same origin. forward-auth
-gateway supplies the identity: a person
-(`Remote-Kind: human` from `browser.issuer`) or an agent's isolated browser
-holding an approved `proxy.domain_access` grant (`Remote-Kind: agent`,
-issuer `nebartva`, which the gateway sends as a member of `admins`). Both
-must be members of `browser.allowed_groups`. An agent session can only read:
-every write from it gets 403 `read_only`, even with a valid token, because
-changes go through the admin MCP under a finite `skills-mcp.admin` grant and
-only people approve flagged commits. The audit log records
-`human:<subject>` or `agent:<id>`. Every response has
-`Cache-Control: no-store`.
+The admin UI calls these routes on the same origin. skills-mcp has no login
+of its own: a forward-auth gateway (Authelia, Authentik, oauth2-proxy, ...)
+signs the person in and sets identity headers, which skills-mcp trusts only
+when the request's socket peer is one of `browser.trusted_proxy_ips`.
+
+| Setting                            | Default         | Meaning                                              |
+| ---------------------------------- | --------------- | ---------------------------------------------------- |
+| `browser.headers.user`             | `Remote-User`   | Required, exactly once: the audit subject            |
+| `browser.headers.groups`           | `Remote-Groups` | Required, exactly once: the caller's groups          |
+| `browser.headers.group_separator`  | `,`             | One of `,` `\|` `;` or a space                       |
+| `browser.headers.email`            | `Remote-Email`  | Optional; `none` turns it off                        |
+| `browser.headers.name`             | `Remote-Name`   | Optional display name; `none` turns it off           |
+
+The caller must be in at least one of `browser.allowed_groups`. The audit
+log records `human:<subject>`. Every response has `Cache-Control: no-store`.
+
+The gateway must overwrite or strip client-supplied copies of every
+configured header before it forwards a request, and the listener must not be
+reachable except through it. A request that carries `Authorization`,
+`Agent-Session` or `Nebartva-Request` is refused here: the browser surface is
+for people only. Agents use `/mcp` and `/mcp/admin` with Nebartva
+attestations, so `/mcp*` and `/.well-known/nebartva/` must bypass the
+gateway's login (the gateway should still strip identity headers there; those
+routes never read them).
 
 Writes (POST, PUT, DELETE) need `Origin: https://skills.example.com` and the
 header `X-Skills-CSRF` with the token from `GET /api/session`. Fetch it once
@@ -19,9 +32,8 @@ write automatically.
 
 Errors are `{"error":{"code":"…","message":"…"}}`. `message` is written for
 people and can be shown as is. Codes: `invalid` (400), `not_found` (404),
-`authentication_required` (401), `group_not_allowed` (403), `read_only`
-(403, agent sessions), `csrf_failed` (403), `timeout` (504), `internal` (500).
-The composed-instruction routes add `conflict` (409, and its body is not an
+`authentication_required` (401), `group_not_allowed` (403), `csrf_failed`
+(403), `timeout` (504), `internal` (500). The composed-instruction routes add `conflict` (409, and its body is not an
 envelope, see below), `shrink` (409), `referenced` (409), `segment_archived`
 (409), `empty_composition` (409), `instruction_history` (409), `limit` (422)
 and `instruction_admin_required` (403).
@@ -53,12 +65,11 @@ Times are RFC 3339 strings; the zero time `0001-01-01T00:00:00Z` means never.
 
 ## Composed instruction routes
 
-Every route in this section is human-only *and* limited to members of
-`browser.instruction_admin_groups` (D25). Access is by gateway group, never by
-subject. An agent's isolated browser gets 403
-`instruction_admin_required` even on a `GET`, whatever groups it carries, and
-so does a person in `browser.allowed_groups` who is in none of the instruction
-admin groups. A write without a valid `X-Skills-CSRF` gets 403 `csrf_failed`
+Every route in this section is limited to members of
+`browser.instruction_admin_groups`. Access is by gateway group, never by
+subject. A person in `browser.allowed_groups` who is in none of the
+instruction admin groups gets 403 `instruction_admin_required`, even on a
+`GET`. A write without a valid `X-Skills-CSRF` gets 403 `csrf_failed`
 first, whatever the caller.
 
 The list is required, and startup fails when it is missing or empty.
@@ -121,14 +132,14 @@ type Mutation = {
   render: number         // current render seq
   size: number           // its size, in the doc's unit
   digest: string
-  render_added: boolean  // false when the text did not change, so no row was appended (D10)
+  render_added: boolean  // false when the text did not change, so no row was appended
   changed: { agent: string; doc: string; seq: number; size: number }[] // renders that moved
   violations?: LimitViolation[] // set together with 422 limit
 }
 // changed lists exactly the (agent, doc) pairs whose current render text
 // moved, which is also the set notified to delivery after the commit. A
 // promote that only drops an override changes no text for its own agent, so
-// that agent is not in the list (D10) even though its heads moved.
+// that agent is not in the list even though its heads moved.
 type LimitViolation = { agent: string; doc: string; segment?: string; size: number; limit: number; kind: 'max'|'min_body'|'total'|'body'; unit: string }
 ```
 
@@ -156,7 +167,7 @@ type SegmentRow = { id: string; title: string; rev: number; archived: boolean; r
 // global marks a shared rule from share_instruction: it is in every agent's
 // AGENTS.md, and every AGENTS.md composition created later starts with it.
 // references counts plain followers only. An override holder is not a
-// follower (D19), so the two are separate numbers and never summed.
+// follower, so the two are separate numbers and never summed.
 type SegmentDetail = {
   id: string; title: string; rev: number; archived: boolean
   references: number; override_count: number; size: number
@@ -184,14 +195,14 @@ type Composition = {
 // the side-by-side diff need no request per item. For an override, shared_body
 // is what its body diverged from and drift is how far behind it is.
 type RevisionRow = { rev: number; author: string; author_kind: 'human'|'agent'|'import'|'revert'|'promote'; note: string; reviewed_by: string; reviewed_at: string; created_at: string; render_seq: number; items: number }
-// render_seq is 0 when this revision changed no text and so added no row (D10).
+// render_seq is 0 when this revision changed no text and so added no row.
 type RenderHead = { seq: number; comp_rev: number; cause: 'composition'|'segment'|'promote'|'revert'; cause_ref: string; size: number; digest: string; created_at: string }
 // /diff answers with two whole stored renders as well as the diff, so a screen
 // can show either side entire. This is the same row the renders route pages,
 // plus the text itself.
 type RenderRow = { agent_id: string; doc: string; seq: number; comp_rev: number; cause: string; cause_ref: string; text: string; digest: string; size: number; created_at: string }
 type Diff = { from_seq: number; to_seq: number; lines: { kind: '+'|'-'|' '; line: number; text: string }[]; text: string; additions: number; deletions: number; equal: boolean }
-// A diff always compares stored renders, never a re-render (D10). The D9
+// A diff always compares stored renders, never a re-render. The render
 // header line is left out of the lines: it carries the render's own seq and
 // digest, so it would be the one line every diff reported. equal is true when
 // the two sides match, and also when a revision added no render at all.
@@ -212,7 +223,7 @@ type PreviewResult = { text: string; size: number; unit: string; limit: number; 
 Review semantics: an entry targets an exact revision. **Revert** on an entry
 reverts to the revision just before it, with `expected_comp_rev` the current
 head; a revert appends a new head with the older item list, is created
-reviewed, and re-renders (D22). **Keep** is
+reviewed, and re-renders. **Keep** is
 `POST …/revisions/{rev}/review`, which is idempotent. `count` is the whole
 queue, not the page, and is what the tab badge shows.
 

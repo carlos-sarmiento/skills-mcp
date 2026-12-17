@@ -4,8 +4,8 @@ import { defineConfig } from '@playwright/test';
 // pnpm test:e2e needs nothing but a prior pnpm build.
 //
 // CI does not run this yet. The web job installs, typechecks, tests and builds,
-// and has no browser download; the plan asks for a Playwright case, so it lives
-// here and is run with pnpm test:e2e. The PR body says so.
+// and has no browser download, so the Playwright cases live here and are run
+// with pnpm test:e2e.
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,

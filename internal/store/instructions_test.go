@@ -10,7 +10,7 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
-// pad returns n bytes of predictable text, for the D15 limit tests.
+// pad returns n bytes of predictable text, for the size limit tests.
 func pad(n int) string {
 	const unit = "abcdefghij"
 	// The length leads every string, so two pads of different sizes never
@@ -67,7 +67,7 @@ func saveHuman(t *testing.T, s *Store, agent, doc string, rev int, items []instr
 	return out
 }
 
-// TestCompositionLifecycle covers create, the D10 render rule, and the
+// TestCompositionLifecycle covers create, the append-on-change render rule, and the
 // reference checks a save must make.
 func TestCompositionLifecycle(t *testing.T) {
 	ctx := context.Background()
@@ -113,10 +113,10 @@ func TestCompositionLifecycle(t *testing.T) {
 		t.Fatalf("render = %+v", row)
 	}
 	if _, ok := instructions.ParseHeader(strings.SplitN(row.Text, "\n", 2)[0]); !ok {
-		t.Fatalf("stored render has no D9 header: %q", row.Text[:60])
+		t.Fatalf("stored render has no render header: %q", row.Text[:60])
 	}
-	// Re-saving the same item list is a new revision but no new render: D10
-	// appends a render row only when the text changed.
+	// Re-saving the same item list is a new revision but no new render: a
+	// render row is appended only when the text changed.
 	again := saveHuman(t, s, "felix", "agents", 1, items)
 	if again.CompRev != 2 {
 		t.Fatalf("comp rev = %d, want 2", again.CompRev)

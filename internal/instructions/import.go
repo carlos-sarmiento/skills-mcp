@@ -15,7 +15,7 @@ const (
 	tilde  = 0x7e
 )
 
-// Normalize applies D27: the text must be valid UTF-8 without a NUL, and
+// Normalize makes text storable: the text must be valid UTF-8 without a NUL, and
 // CRLF and lone CR become LF. Every saved body goes through it, and Import
 // starts with it.
 func Normalize(text string) (string, error) {
@@ -53,7 +53,7 @@ type SplitItem struct {
 // PreambleTitle is the title of the leading block.
 const PreambleTitle = "Preamble"
 
-// headingPrefix is the split point of the design: a line that starts a
+// headingPrefix marks where Import splits a file: a line that starts a
 // level-2 ATX heading. "### Notes" and "##NoSpace" are ordinary content and
 // stay inside the section they sit in.
 const headingPrefix = "## "
@@ -64,8 +64,8 @@ type ImportOptions struct {
 	NewID func() (string, error)
 }
 
-// Import turns one existing instruction file into the item list of plan
-// the design: the text before the first split becomes a Preamble block when
+// Import turns one existing instruction file into a list of block
+// items: the text before the first split becomes a Preamble block when
 // it is non-empty after trimming, and every heading outside a fence opens a
 // block whose title is the heading text and whose body is the whole section,
 // heading line included.
@@ -99,7 +99,7 @@ func Import(text string, opts *ImportOptions) ([]Item, error) {
 	return items, nil
 }
 
-// Split cuts normalized text into blocks the way the design describes: a
+// Split cuts normalized text into blocks: a
 // split before every line that starts a level-2 heading outside a fence. The
 // leading block, if it has any content, is titled Preamble.
 func Split(norm string) []SplitItem {
@@ -227,7 +227,7 @@ func countMarker(s string, c byte) int {
 	return n
 }
 
-// NormalizeBlocks is the right-hand side of the golden contract: D27, then
+// NormalizeBlocks is the right-hand side of the golden contract: Normalize, then
 // trailing whitespace trimmed at the end of each block, blocks joined with a
 // blank line, ending in exactly one newline.
 func NormalizeBlocks(text string) (string, error) {

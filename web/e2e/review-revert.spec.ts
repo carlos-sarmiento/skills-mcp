@@ -1,16 +1,16 @@
 // One Playwright case over the Review queue's revert flow, driving the real
 // built app in a real browser against e2e/stub-server.mjs.
 //
-// Why this case and not another: the revert path is where the whole design
-// concentrates. The queue shows a revision, but a revert must be based on the
-// composition's *current* head (D18), must target the revision before the one
-// shown (D22), must ask first when it would pass over newer revisions, must be
+// Why this case and not another: the revert path is where most of the instruction
+// rules meet. The queue shows a revision, but a revert must be based on the
+// composition's *current* head, must target the revision before the one
+// shown, must ask first when it would pass over newer revisions, must be
 // a real write, and must leave the queue and the badge empty afterwards. Each
 // of those is a place a screen can look right and be wrong, and none can be
 // checked without a browser: the badge, the confirm step, the re-read after the
 // write, and the request the button actually sent.
 //
-// CI does not run this (see the PR body): the web job has no browser. Run it
+// CI does not run this: the web job has no browser. Run it
 // with: pnpm build && pnpm test:e2e
 import { expect, test } from '@playwright/test';
 
@@ -27,7 +27,7 @@ test('reverting an agent change confirms against the current head and empties th
   await page.goto(BASE + '/#/instructions');
 
   // The nav only offers Instructions when /api/instructions/config says this
-  // person is an instruction admin (D25), so reaching the screens at all is
+  // person is an instruction admin, so reaching the screens at all is
   // part of what this checks.
   const reviewTab = page.getByRole('tab', { name: /Review/ });
   await expect(reviewTab).toBeVisible();
@@ -40,7 +40,7 @@ test('reverting an agent change confirms against the current head and empties th
   await expect(page.getByText(/1 agent change waiting/)).toBeVisible();
 
   // Read the change first: the diff is what a person decides on, and it comes
-  // from the server comparing stored renders (D10), not from a re-render.
+  // from the server comparing stored renders, not from a re-render.
   await page.getByRole('button', { name: 'Read the change' }).click();
   const diff = page.getByRole('group', { name: 'Change from the previous version' });
   await expect(diff).toBeVisible();
@@ -65,8 +65,8 @@ test('reverting an agent change confirms against the current head and empties th
 
   // What the buttons actually sent. Two things matter here and neither is
   // visible on screen: the head is 6, read fresh from the revisions route
-  // rather than copied from the queue row's rev 4 (D18), and the target is 3,
-  // the text just before the change shown (D22).
+  // rather than copied from the queue row's rev 4, and the target is 3,
+  // the text just before the change shown.
   calls = (await (await page.request.get(BASE + '/__calls')).json()).calls as Call[];
   const head = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/revisions'));
   expect(head.length, 'the screen must read the current head before reverting').toBeGreaterThan(0);

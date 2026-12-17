@@ -37,7 +37,7 @@ type API struct {
 // rememberName stores a person's gateway display name when it is new or has
 // changed, so Activity can show names. It never fails the request.
 func (a *API) rememberName(ctx context.Context, hu Human) {
-	if hu.Kind == "agent" || hu.Subject == "" || hu.Name == "" {
+	if hu.Subject == "" || hu.Name == "" {
 		return
 	}
 	p := hu.Principal()
@@ -89,7 +89,7 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 		// names the field, so the form can say what to fix.
 		writeError(w, http.StatusBadRequest, "invalid", strings.TrimPrefix(err.Error(), "invalid instruction input: "))
 	case errors.Is(err, instructions.ErrInstructionHistory):
-		// D23: an agent with composed instructions keeps its history, so it
+		// An agent with composed instructions keeps its history, so it
 		// stays in the list and the owner curates it instead of deleting it.
 		writeError(w, http.StatusConflict, "instruction_history", strings.TrimPrefix(err.Error(), "instruction_history: "))
 	case errors.Is(err, instructions.ErrReferenced):
@@ -99,10 +99,10 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, instructions.ErrEmptyComposition):
 		writeError(w, http.StatusConflict, "empty_composition", strings.TrimPrefix(err.Error(), "empty_composition: "))
 	case errors.Is(err, instructions.ErrConflict):
-		// D18: the browser reloads the heads this dialog showed and tries again.
+		// Stale heads: the browser reloads the heads this dialog showed and tries again.
 		writeConflict(w, err)
 	case errors.Is(err, instructions.ErrLimit):
-		// D15 and D16: every offending render is listed.
+		// A size limit was broken: every offending render is listed.
 		writeError(w, http.StatusUnprocessableEntity, "limit", strings.TrimPrefix(err.Error(), "limit: "))
 	case errors.Is(err, instructions.ErrShrink):
 		writeError(w, http.StatusConflict, "shrink", strings.TrimPrefix(err.Error(), "shrink: "))
@@ -114,8 +114,8 @@ func (a *API) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// writeConflict answers D18 with the heads that are current now, in the shape
-// the design fixes: {"error":"conflict","composition_rev":n,"segments":{id:m}}.
+// writeConflict answers a stale-head conflict with the heads that are current now, in the shape
+// docs/browser-api.md documents: {"error":"conflict","composition_rev":n,"segments":{id:m}}.
 func writeConflict(w http.ResponseWriter, err error) {
 	var c *instructions.ConflictError
 	if !errors.As(err, &c) {
@@ -126,7 +126,7 @@ func writeConflict(w http.ResponseWriter, err error) {
 	if segments == nil {
 		segments = map[string]int{}
 	}
-	// D18: the browser reloads the heads this dialog showed and tries again,
+	// The browser reloads the heads this dialog showed and tries again,
 	// so the heads travel in the body and the status says 409.
 	writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "conflict", "composition_rev": c.CompRev, "segments": segments})
 }

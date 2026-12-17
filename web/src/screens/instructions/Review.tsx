@@ -1,6 +1,6 @@
 // Review queue. An agent changed a document; here the owner reads what
 // moved and either puts the text back or accepts it. Reverting appends a new
-// revision with the older items and re-renders (D22): nothing is deleted, and
+// revision with the older items and re-renders: nothing is deleted, and
 // the agent whose file moved is notified. Accepting marks that revision
 // reviewed, which is what the tab badge counts down.
 import { useCallback, useEffect, useState } from 'react';
@@ -63,7 +63,7 @@ export function Review({ onChanged }: { onChanged: () => void }) {
   };
 
   // head reads the composition's current revisions: a revert must say which
-  // head it was based on (D18), and the queue lists revisions, not heads. Two
+  // head it was based on, and the queue lists revisions, not heads. Two
   // are read because a revert past the newest revision needs confirmation.
   const head = async (agent: string, doc: ReviewEntry['doc']) => {
     const r = await instructionsApi.revisions(agent, doc, 20);

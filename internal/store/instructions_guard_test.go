@@ -9,10 +9,10 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/instructions"
 )
 
-// TestConflictD18 is the optimistic-concurrency gate. A write based on a stale
+// TestConflictOnStaleHeads is the optimistic-concurrency gate. A write based on a stale
 // head changes nothing and answers with the heads that are current now, in the
-// shape the design fixes.
-func TestConflictD18(t *testing.T) {
+// shape docs/browser-api.md documents.
+func TestConflictOnStaleHeads(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -74,10 +74,10 @@ func TestConflictD18(t *testing.T) {
 	}
 }
 
-// TestArchiveD21 is the reference gate: a segment any composition still
+// TestArchiveRefusedWhileReferenced is the reference gate: a segment any composition still
 // references cannot be archived, in plain or override form, and the refusal
 // names the references so the owner knows what to fix.
-func TestArchiveD21(t *testing.T) {
+func TestArchiveRefusedWhileReferenced(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -119,7 +119,7 @@ func TestArchiveD21(t *testing.T) {
 	if segArchived(t, s, "unused") {
 		t.Fatal("unarchive did not clear the flag")
 	}
-	// Adding or restoring an archived segment is refused (D21), and so is
+	// Adding or restoring an archived segment is refused, and so is
 	// updating one, so an archived segment cannot drift silently.
 	if _, err := s.ArchiveSegment(ctx, "unused", 1, "human:carlos"); err != nil {
 		t.Fatal(err)
@@ -155,9 +155,9 @@ func segArchived(t *testing.T, s *Store, id string) bool {
 	return n != 0
 }
 
-// TestManagedD24 and TestDeleteAgentD23 are the two guards that decide whether
+// TestManagedNeedsValidRender and TestDeleteAgentKeepsInstructionHistory are the two guards that decide whether
 // an agent is served at all and whether it can be removed.
-func TestManagedD24(t *testing.T) {
+func TestManagedNeedsValidRender(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")
@@ -165,7 +165,7 @@ func TestManagedD24(t *testing.T) {
 	if _, err := s.SetManaged(ctx, "felix", "agents", true, 0, "human:carlos"); !errors.Is(err, instructions.ErrEmptyComposition) {
 		t.Fatalf("managed with no composition: want empty_composition, got %v", err)
 	}
-	// A composition whose render is inside D15 can be managed.
+	// A composition whose render is inside the size limits can be managed.
 	saveHuman(t, s, "felix", "agents", 0, []instructions.Item{block("A", pad(400))})
 	if _, err := s.SetManaged(ctx, "felix", "agents", true, 1, "human:carlos"); err != nil {
 		t.Fatalf("managed with a good render: %v", err)
@@ -185,7 +185,7 @@ func TestManagedD24(t *testing.T) {
 	}
 }
 
-func TestDeleteAgentD23(t *testing.T) {
+func TestDeleteAgentKeepsInstructionHistory(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	mustAgent(t, s, "felix")

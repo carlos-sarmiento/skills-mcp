@@ -5,21 +5,22 @@ import (
 	"testing"
 )
 
-// TestImportGoldenFiles is the design's gate: the seven instruction
-// files import, render and round-trip exactly. The contract is
+// TestImportGoldenFiles is the import round-trip gate: the seven instruction
+// files in testdata (synthetic, shaped like real agent files) import, render
+// and round-trip exactly. The contract is
 // Body(Render(Import(x))) == NormalizeBlocks(x), which is what makes an
 // import safe: nothing in a curated file is quietly rewritten.
 func TestImportGoldenFiles(t *testing.T) {
 	files := []struct {
 		name, doc string
 	}{
-		{"felix-AGENTS.md", DocAgents},
-		{"felix-SOUL.md", DocSoul},
-		{"felix-IDENTITY.md", DocIdentity},
-		{"felix-USER.md", DocUser},
-		{"adrianne-AGENTS.md", DocAgents},
-		{"oli-AGENTS.md", DocAgents},
-		{"viola-AGENTS.md", DocAgents},
+		{"builder-AGENTS.md", DocAgents},
+		{"builder-SOUL.md", DocSoul},
+		{"builder-IDENTITY.md", DocIdentity},
+		{"builder-USER.md", DocUser},
+		{"reviewer-AGENTS.md", DocAgents},
+		{"planner-AGENTS.md", DocAgents},
+		{"helper-AGENTS.md", DocAgents},
 	}
 	for _, f := range files {
 		t.Run(f.name, func(t *testing.T) {
@@ -71,13 +72,13 @@ func TestImportGoldenFiles(t *testing.T) {
 			if size != Size(f.doc, text) {
 				t.Errorf("%s: reported size %d, recomputed %d", f.name, size, Size(f.doc, text))
 			}
-			// Every render stays inside D15, which is the real-world check that the
+			// Every render stays inside the size limits, which is the real-world check that the
 			// chosen limits fit real-world files.
 			if vs := CheckRender("felix-test", f.doc, size, Size(f.doc, Body(text)), 0); len(vs) > 0 {
-				t.Errorf("%s renders at %d %s and breaks D15: %v", f.name, size, Unit(f.doc), vs)
+				t.Errorf("%s renders at %d %s and breaks a size limit: %v", f.name, size, Unit(f.doc), vs)
 			}
 			if !strings.HasPrefix(text, header("felix-test", f.doc, 1, digest)) {
-				t.Errorf("%s: line 1 is not D9's header", f.name)
+				t.Errorf("%s: line 1 is not the render header", f.name)
 			}
 			// The rendered body must still hold every heading of the source, so a
 			// dropped section cannot pass the byte comparison by luck.
@@ -92,16 +93,17 @@ func TestImportGoldenFiles(t *testing.T) {
 
 // TestImportGoldenFileBlockCounts pins the block count of each fixture, so a
 // change to the split rule cannot silently move sections around while still
-// round-tripping. The Felix numbers are what "## " produces on the real files.
+// round-tripping. The numbers are what "## " produces on the fixtures:
+// fenced "## " lines and "##NoSpace" stay inside their section.
 func TestImportGoldenFileBlockCounts(t *testing.T) {
 	want := map[string]int{
-		"felix-AGENTS.md":    14,
-		"felix-SOUL.md":      6,
-		"felix-IDENTITY.md":  2,
-		"felix-USER.md":      2,
-		"adrianne-AGENTS.md": 11,
-		"oli-AGENTS.md":      13,
-		"viola-AGENTS.md":    8,
+		"builder-AGENTS.md":   7,
+		"builder-SOUL.md":     6,
+		"builder-IDENTITY.md": 2,
+		"builder-USER.md":     2,
+		"reviewer-AGENTS.md":  7,
+		"planner-AGENTS.md":   6,
+		"helper-AGENTS.md":    5,
 	}
 	for name, wantN := range want {
 		t.Run(name, func(t *testing.T) {

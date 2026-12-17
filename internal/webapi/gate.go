@@ -1,7 +1,6 @@
 // Package webapi is the browser side: the admin UI (embedded static files)
-// and its JSON API under /api, behind a forward-auth
-// gateway (gateway identity, allowed groups,
-// CSRF).
+// and its JSON API under /api, behind a forward-auth gateway (configurable
+// identity headers from a trusted proxy, allowed groups, CSRF).
 package webapi
 
 import (
@@ -29,53 +28,51 @@ var (
 
 var machineCredentialHeaders = []string{"Authorization", "Agent-Session", "Nebartva-Request"}
 
-// AgentIssuer is the issuer the gateway asserts for an agent's isolated
-// browser holding an approved proxy.domain_access grant (kind "agent", the
-// agent ID as subject). Such a session may read everything a person in the
-// same groups can, and change nothing: changes go
-// through the admin MCP under a finite skills-mcp.admin grant, and only
-// people approve flagged commits.
-const AgentIssuer = "nebartva"
+// Headers names the forward-auth gateway's identity headers. An empty Email
+// or Name is not read. GroupSeparator splits the groups header.
+type Headers struct {
+	User, Email, Name, Groups string
+	GroupSeparator            string
+}
 
-// Gate checks the gateway identity of browser requests.
+// DefaultHeaders are the names Authelia sends.
+var DefaultHeaders = Headers{User: "Remote-User", Email: "Remote-Email", Name: "Remote-Name", Groups: "Remote-Groups", GroupSeparator: ","}
+
+// Gate checks the gateway identity of browser requests. The browser surface
+// is for people only: agents use the MCP endpoints with Nebartva attestations
+// and never reach the admin UI.
 type Gate struct {
-	Issuer        string
+	Headers       Headers
 	Origin        string
 	Proxies       []netip.Addr
 	AllowedGroups []string
 	CSRFKey       []byte
 	// InstructionAdminGroups are the gateway groups allowed on the composed
-	// instruction routes (D25). Access is by group, never by subject
-	//. It is required by config, so an empty list here
-	// means a caller built a Gate by hand: IsInstructionAdmin admits nobody in
-	// that case.
+	// instruction routes. Access is by group, never by subject. It is
+	// required by config, so an empty list here means a caller built a Gate
+	// by hand: IsInstructionAdmin admits nobody in that case.
 	InstructionAdminGroups []string
 }
 
 // IsInstructionAdmin reports whether h may use the instruction routes: a
-// person (never an agent browser session, even on a GET) who carries at least
-// one of the instruction admin groups. Check has already admitted h through
-// allowed_groups, so this only narrows that set.
+// person who carries at least one of the instruction admin groups. Check has
+// already admitted h through allowed_groups, so this only narrows that set.
 func (g *Gate) IsInstructionAdmin(h Human) bool {
-	if h.Kind != "human" {
+	if h.Subject == "" {
 		return false
 	}
 	return slices.ContainsFunc(h.Groups, func(x string) bool { return slices.Contains(g.InstructionAdminGroups, x) })
 }
 
-// Human is a verified browser user: a person (kind "human") or an agent's
-// read-only browser session (kind "agent").
+// Human is a browser user verified by the gateway.
 type Human struct {
-	Kind, Issuer, Subject, Session, Name string
+	Subject, Email, Name string
 	// Groups are the gateway groups the request carried, already validated.
 	Groups []string
 }
 
-// Principal is the audit identity: "human:<sub>" or "agent:<id>".
+// Principal is the audit identity: "human:<sub>".
 func (h Human) Principal() string {
-	if h.Kind == "agent" {
-		return "agent:" + h.Subject
-	}
 	return "human:" + h.Subject
 }
 
@@ -94,33 +91,47 @@ func single(h http.Header, name string) string {
 	return v[0]
 }
 
-func parseGroups(h http.Header) ([]string, bool) {
-	v := h.Values("Remote-Groups")
+func parseGroups(h http.Header, name, sep string) ([]string, bool) {
+	if sep == "" {
+		sep = ","
+	}
+	v := h.Values(name)
 	if len(v) != 1 || len(v[0]) > 4096 {
 		return nil, false
 	}
-	if v[0] == "" {
+	if strings.TrimSpace(v[0]) == "" {
 		return []string{}, true
 	}
-	gs := strings.Split(v[0], ",")
+	gs := strings.Split(v[0], sep)
 	if len(gs) > 32 {
 		return nil, false
 	}
-	for i, g := range gs {
-		if !groupName.MatchString(g) || slices.Contains(gs[:i], g) {
+	out := make([]string, 0, len(gs))
+	for _, g := range gs {
+		g = strings.TrimSpace(g)
+		if !groupName.MatchString(g) {
 			return nil, false
 		}
+		if !slices.Contains(out, g) {
+			out = append(out, g)
+		}
 	}
-	return gs, true
+	return out, true
 }
 
-func displayName(h http.Header) string {
-	v := h.Values("Remote-Name")
-	if len(v) != 1 || len(v[0]) > 256 || !identValue.MatchString(v[0]) {
+func displayName(h http.Header, name string) string {
+	v := h.Values(name)
+	if len(v) != 1 || len(v[0]) > 256 {
 		return ""
 	}
-	n, err := url.PathUnescape(v[0])
-	if err != nil || n == "" || !utf8.ValidString(n) || n != strings.TrimSpace(n) {
+	// Plain UTF-8 ("Alice Smith") or percent-encoded, as gateways differ.
+	n := v[0]
+	if strings.Contains(n, "%") {
+		if u, err := url.PathUnescape(n); err == nil {
+			n = u
+		}
+	}
+	if n == "" || !utf8.ValidString(n) || n != strings.TrimSpace(n) {
 		return ""
 	}
 	if strings.ContainsFunc(n, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
@@ -148,30 +159,31 @@ func (g *Gate) Check(r *http.Request) (Human, int) {
 			return Human{}, http.StatusUnauthorized
 		}
 	}
-	kind, issuer := single(r.Header, "Remote-Kind"), single(r.Header, "Remote-Issuer")
-	if !(kind == "human" && issuer == g.Issuer) && !(kind == "agent" && issuer == AgentIssuer) {
+	h := Human{Subject: single(r.Header, g.Headers.User)}
+	if h.Subject == "" {
 		return Human{}, http.StatusUnauthorized
 	}
-	h := Human{Kind: kind, Issuer: issuer, Subject: single(r.Header, "Remote-User"), Session: single(r.Header, "Remote-Session")}
-	if h.Subject == "" || h.Session == "" {
-		return Human{}, http.StatusUnauthorized
+	if g.Headers.Email != "" {
+		h.Email = single(r.Header, g.Headers.Email)
 	}
-	groups, ok := parseGroups(r.Header)
+	groups, ok := parseGroups(r.Header, g.Headers.Groups, g.Headers.GroupSeparator)
 	if !ok {
 		return Human{}, http.StatusUnauthorized
 	}
 	if !slices.ContainsFunc(groups, func(x string) bool { return slices.Contains(g.AllowedGroups, x) }) {
-		return Human{Kind: kind, Subject: h.Subject}, http.StatusForbidden
+		return Human{Subject: h.Subject}, http.StatusForbidden
 	}
-	h.Name = displayName(r.Header)
+	if g.Headers.Name != "" {
+		h.Name = displayName(r.Header, g.Headers.Name)
+	}
 	h.Groups = groups
 	return h, 0
 }
 
-// Token is the CSRF token bound to origin, issuer, subject and session.
+// Token is the CSRF token bound to origin and subject.
 func (g *Gate) Token(h Human) string {
 	m := hmac.New(sha256.New, g.CSRFKey)
-	m.Write([]byte("skills-mcp-csrf/v2\x00" + g.Origin + "\x00" + h.Kind + "\x00" + h.Issuer + "\x00" + h.Subject + "\x00" + h.Session))
+	m.Write([]byte("skills-mcp-csrf/v3\x00" + g.Origin + "\x00" + h.Subject))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
@@ -188,8 +200,7 @@ func (g *Gate) ValidWrite(r *http.Request, h Human) bool {
 	return t != "" && hmac.Equal([]byte(t), []byte(g.Token(h)))
 }
 
-// Wrap guards next: identity on every request, no writes from agent
-// sessions, CSRF on every other write, and no-store plus security headers on
+// Wrap guards next: identity on every request, CSRF on every write, and no-store plus security headers on
 // every response.
 func (g *Gate) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -210,10 +221,6 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		write := r.Method != http.MethodGet && r.Method != http.MethodHead
-		if write && h.Kind == "agent" {
-			writeError(w, http.StatusForbidden, "read_only", "An agent's browser session can only read. Make changes through the skills-mcp admin tools.")
-			return
-		}
 		if write && !g.ValidWrite(r, h) {
 			writeError(w, http.StatusForbidden, "csrf_failed", "The request failed the CSRF or origin check. Reload the page and try again.")
 			return

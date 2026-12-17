@@ -318,7 +318,7 @@ func (s *Store) txManagedSet(ctx context.Context, tx *sql.Tx) (map[string]bool, 
 }
 
 // RevisionRow is one row of GET .../revisions: who wrote it, why, whether it
-// was reviewed, and which render it produced (0 when it changed no text, D10).
+// was reviewed, and which render it produced (0 when it changed no text).
 type RevisionRow struct {
 	Rev        int                     `json:"rev"`
 	Author     string                  `json:"author"`
@@ -491,7 +491,7 @@ type ReviewEntry struct {
 
 // ReviewQueue lists unreviewed revisions oldest first, each carrying the diff
 // between the render it produced and the render before it. A revision that
-// changed no text carries an empty diff (D10): it still needs reviewing, but
+// changed no text carries an empty diff: it still needs reviewing, but
 // there is nothing to read.
 func (s *Store) ReviewQueue(ctx context.Context, limit, cursor string) (Page[ReviewEntry], error) {
 	var out Page[ReviewEntry]
@@ -553,7 +553,7 @@ func (s *Store) ReviewQueue(ctx context.Context, limit, cursor string) (Page[Rev
 			e.Size = cur.Size
 			e.Diff = instructions.DiffRenders(prev.Seq, prev.Text, cur.Seq, cur.Text)
 		} else {
-			// D10: this revision produced no render row, so there is nothing to
+			// This revision produced no render row, so there is nothing to
 			// read. Report an equal empty diff rather than leaving the zero
 			// value, which the UI would have to guess at.
 			e.Diff = instructions.Diff{Equal: true, Lines: []instructions.DiffLine{}}
@@ -567,7 +567,7 @@ func (s *Store) ReviewQueue(ctx context.Context, limit, cursor string) (Page[Rev
 	return out, nil
 }
 
-// ReviewCount is the Review tab badge (D5).
+// ReviewCount is the Review tab badge.
 func (s *Store) ReviewCount(ctx context.Context) (int, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM composition_revisions WHERE reviewed_by=''").Scan(&n); err != nil {
@@ -878,7 +878,7 @@ type PreviewResult struct {
 }
 
 // Preview renders one item list for (agent, doc) exactly as a save would,
-// checks it against D15 including the three persona docs together, and
+// checks it against the size limits including the three persona docs together, and
 // changes nothing. The seq reported is the one the next render would take.
 func (s *Store) Preview(ctx context.Context, agent, doc string, items []instructions.Item) (PreviewResult, error) {
 	var out PreviewResult

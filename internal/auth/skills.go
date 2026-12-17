@@ -27,8 +27,8 @@ const (
 	MaxSkillAssignTTL int64 = 24 * 60 * 60
 	// Delivery tools on /mcp. The three instruction tools are deliberately not
 	// named here: like search_skills they are authenticated only, because each
-	// can act on nothing but the verified principal of its own request
-	//. A capability would add an approval for an agent
+	// can act on nothing but the verified principal of its own request.
+	// A capability would add an approval for an agent
 	// editing its own instructions and could not widen or narrow anything.
 	ToolSearch = "search_skills"
 	ToolRead   = "read_skill"

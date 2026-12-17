@@ -7,9 +7,9 @@ import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { instructionsApi, type Diff, type Doc, type InstructionConfig } from '../../instructionsApi';
 import { errorMessage } from '../../api';
 
-// useConfig loads the one route that carries every D15 limit. A 403 here means
+// useConfig loads the one route that carries every size limit. A 403 here means
 // the signed-in person is in none of browser.instruction_admin_groups, which
-// is what hides the nav item (D25).
+// is what hides the nav item.
 export function useInstructionAccess(): {
   config: InstructionConfig | null;
   allowed: boolean;
@@ -61,7 +61,7 @@ export function sizeTone(size: number, warn: number, max: number): 'success' | '
 
 // SizeBar shows how full a document is. The numbers are the server's, in the
 // doc's own unit, which is bytes for AGENTS.md and UTF-16 code units for the
-// three persona files (D15) — so the label says which rather than implying
+// three persona files — so the label says which rather than implying
 // bytes. ProgressBar clamps what it displays to its maximum, so the exact size
 // and the warning point are stated in their own line: an over-limit file has to
 // read "1,200 of 1,000", not "1,000 of 1,000".
@@ -99,7 +99,7 @@ export function unitLabel(unit: string): string {
 }
 
 // DiffView renders a unified diff from the server. The server compares stored
-// renders, never a re-render (D10), and leaves the D9 header line out, so what
+// renders, never a re-render, and leaves the render header line out, so what
 // is here is the text an agent would see change.
 export function DiffView({ diff, empty = 'No change in the text.' }: { diff: Diff | null; empty?: string }) {
   if (!diff) return <Text color="secondary">Loading the diff…</Text>;
@@ -124,7 +124,7 @@ export function DiffView({ diff, empty = 'No change in the text.' }: { diff: Dif
 }
 
 // DocTabs is the four-document switch shared by the editor and the segment
-// screens, in the order the server's config gives (D15 keeps the persona docs
+// screens, in the order the server's config gives (the limits keep the persona docs
 // separate from AGENTS.md because they are counted in another unit).
 export function docLabel(doc: Doc): string {
   return doc === 'agents' ? 'AGENTS.md' : doc.toUpperCase() + '.md';

@@ -112,7 +112,7 @@ function api(req, res, url, body) {
       const limit = Number(url.searchParams.get('limit') ?? 50);
       return json(res, 200, { revisions: state.queue.slice(0, limit), count: state.queue.length });
     }
-    // The head a revert must be based on (D18). The screen reads this rather
+    // The head a revert must be based on. The screen reads this rather
     // than assuming the queue row it is showing is current.
     case 'revisions':
       // Newest first. The head is ahead of the queue entry on purpose: that is

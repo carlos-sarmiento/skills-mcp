@@ -98,7 +98,7 @@ export class ApiError extends Error {
   }
 }
 
-// ConflictError is the D18 answer, and the one error whose body is not the
+// ConflictError is the stale-head conflict answer, and the one error whose body is not the
 // usual envelope: it carries the heads that are current now. Keeping them on
 // the error is what lets an editor say "this changed since you opened it", name
 // what moved, and reload, instead of showing a bare message.
@@ -149,7 +149,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   }
   if (!res.ok) {
     // A conflict is the one body that is not the usual envelope: it carries the
-    // heads that are current now (D18), so the editor can say what moved and
+    // heads that are current now, so the editor can say what moved and
     // reload instead of showing a bare message.
     if (res.status === 409 && (data as { error?: unknown } | null)?.error === 'conflict') {
       const d = data as { composition_rev?: number; segments?: Record<string, number> };

@@ -35,7 +35,7 @@ func ageRender(t *testing.T, s *Store, agent, doc string, seq int, d time.Durati
 
 // TestSegmentListCounts pins the two numbers the Segments screen shows: how
 // many compositions reference a segment plainly and how many hold an override
-// of it. An override holder is not a follower (D19), so the two counts stay
+// of it. An override holder is not a follower, so the two counts stay
 // apart rather than being summed.
 func TestSegmentListCounts(t *testing.T) {
 	ctx := context.Background()
@@ -161,7 +161,7 @@ func TestSegmentDetailDrift(t *testing.T) {
 }
 
 // TestCompositionRevisionsAndRenders pins the two history lists, including
-// D10's rule that a revision which changed no text names no render.
+// the rule that a revision which changed no text names no render.
 func TestCompositionRevisionsAndRenders(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
@@ -179,7 +179,7 @@ func TestCompositionRevisionsAndRenders(t *testing.T) {
 		t.Fatalf("revisions = %+v", revs.Items)
 	}
 	if revs.Items[0].RenderSeq != 2 || revs.Items[1].RenderSeq != 0 || revs.Items[2].RenderSeq != 1 {
-		t.Fatalf("render_seq per revision = %d/%d/%d, want 2/0/1 (D10)",
+		t.Fatalf("render_seq per revision = %d/%d/%d, want 2/0/1",
 			revs.Items[0].RenderSeq, revs.Items[1].RenderSeq, revs.Items[2].RenderSeq)
 	}
 	for _, r := range revs.Items {
@@ -217,8 +217,8 @@ func TestCompositionRevisionsAndRenders(t *testing.T) {
 	}
 }
 
-// TestRenderDiffComparesStoredRenders checks the diff is over stored text
-// (D10), numbers its lines, and 404s on a render that never existed.
+// TestRenderDiffComparesStoredRenders checks the diff is over stored text,
+// numbers its lines, and 404s on a render that never existed.
 func TestRenderDiffComparesStoredRenders(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
@@ -264,7 +264,7 @@ func TestRenderDiffComparesStoredRenders(t *testing.T) {
 		t.Fatalf("stored rows = %+v %+v", from, to)
 	}
 	if !strings.HasPrefix(from.Text, "<!-- composed by skills-mcp:") {
-		t.Fatal("diff is not over the stored render, header missing (D10)")
+		t.Fatal("diff is not over the stored render, header missing")
 	}
 	// A diff against itself is equal, and a missing render is not found.
 	same, _, _, err := s.RenderDiff(ctx, "felix", "agents", 2, 2)
@@ -285,7 +285,7 @@ func TestReviewQueueCarriesDiff(t *testing.T) {
 	mustAgent(t, s, "felix")
 	mustAgent(t, s, "oli")
 	// A human save is created reviewed, so it must not appear.
-	// Each body clears D15's 256-byte minimum; only the first line moves.
+	// Each body clears the 256-byte minimum body; only the first line moves.
 	body := func(first string) string { return first + "\n" + pad(300) }
 	saveHuman(t, s, "felix", "agents", 0, []instructions.Item{block("A", body("one"))})
 	if _, err := s.SaveComposition(ctx, "felix", "agents", 1, []instructions.Item{block("A", body("two"))}, "agent:felix", instructions.AuthorAgent, "note one"); err != nil {
@@ -504,7 +504,7 @@ func TestInstructionStatusReadAndStale(t *testing.T) {
 }
 
 // TestPreviewChangesNothing proves the preview path renders exactly what a
-// save would, reports D15 trouble instead of throwing it, and writes nothing.
+// save would, reports limit trouble instead of throwing it, and writes nothing.
 func TestPreviewChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
@@ -522,7 +522,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 		t.Fatalf("preview = %+v", out)
 	}
 	if !strings.HasPrefix(out.Text, "<!-- composed by skills-mcp: agent=felix doc=agents render=1 digest="+out.Digest) {
-		t.Fatalf("preview text lacks the D9 header for the seq it reports: %q", first(out.Text, 120))
+		t.Fatalf("preview text lacks the render header for the seq it reports: %q", first(out.Text, 120))
 	}
 	if out.Unit != "utf8_bytes" || out.Limit != instructions.Max("agents") || out.Warn != instructions.Warn("agents") {
 		t.Fatalf("preview limits = %+v", out)
@@ -539,7 +539,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 		t.Fatalf("preview wrote %d render rows", n)
 	}
 	// An oversized body reports a violation instead of failing the request:
-	// the UI shows it while the owner types, and the save is what rejects (D16).
+	// the UI shows it while the owner types, and the save is what rejects.
 	over, err := s.Preview(ctx, "felix", "agents", []instructions.Item{block("Huge", pad(instructions.BodyMax+1))})
 	if err != nil {
 		t.Fatalf("preview of an oversized body must not fail the request: %v", err)
@@ -557,7 +557,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 		t.Fatalf("preview unknown doc: want invalid, got %v", err)
 	}
 	// The seq preview reports is the one the next save takes, and saving the
-	// same items again reads as unchanged (D10).
+	// same items again reads as unchanged.
 	saveHuman(t, s, "felix", "agents", 0, items)
 	p2, err := s.Preview(ctx, "felix", "agents", items)
 	if err != nil || p2.Seq != 2 || p2.Changed {

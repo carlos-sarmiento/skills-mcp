@@ -187,7 +187,7 @@ func TestInstructionResourcesSurviveSkillChanges(t *testing.T) {
 		t.Fatalf("render text differs from renders.text:\n%q\nwant\n%q", text, row.Text)
 	}
 	if head := "<!-- composed by skills-mcp: agent=felix doc=agents render=1 digest=" + out.Digest + " -->\n"; !strings.HasPrefix(text, head) {
-		t.Fatalf("render does not start with the D9 header\n%q", text)
+		t.Fatalf("render does not start with the render header\n%q", text)
 	}
 
 	// Turning delivery off removes both instruction URIs and leaves the skills.
@@ -199,10 +199,10 @@ func TestInstructionResourcesSurviveSkillChanges(t *testing.T) {
 	if strings.Contains(got, "instructions://compose/agents/") {
 		t.Fatalf("an unmanaged doc is still served: %s", got)
 	}
-	// D11: the manifest itself is always listed for a root identity, now with
-	// no docs in it, which is how the bridge learns to delete the file (D13).
+	// The manifest itself is always listed for a root identity, now with
+	// no docs in it, which is how the bridge learns to delete the file.
 	if !strings.Contains(got, instructions.ManifestURI) {
-		t.Fatalf("unmanage dropped the manifest, which D13 needs: %s", got)
+		t.Fatalf("unmanage dropped the manifest, which the bridge needs to delete the file: %s", got)
 	}
 	mText, _, err := readInstr(t, cs, instructions.ManifestURI)
 	if err != nil {
@@ -222,8 +222,8 @@ func TestInstructionResourcesSurviveSkillChanges(t *testing.T) {
 
 // The bridge lists, then reads by the URI it just listed; a save in between
 // must not break that read. Once a newer render replaces it the old seq is gone
-// from the listing, yet its own URI still answers with its own stored text
-// (D10), because a render is immutable and a template routes any parseable URI.
+// from the listing, yet its own URI still answers with its own stored text,
+// because a render is immutable and a template routes any parseable URI.
 func TestOldRenderURIKeepsItsText(t *testing.T) {
 	e, d, srv := setup(t)
 	st := e.Store
@@ -324,7 +324,7 @@ func TestRenderReadIsRecorded(t *testing.T) {
 }
 
 // A segment save moves only the plain follower's render, so only that agent is
-// notified: neither an override holder (D19) nor an unrelated agent sees
+// notified: neither an override holder nor an unrelated agent sees
 // list_changed, which the bounded wait proves.
 func TestSegmentSaveNotifiesOnlyPlainFollowers(t *testing.T) {
 	e, d, srv := setup(t)
@@ -372,7 +372,7 @@ func TestSegmentSaveNotifiesOnlyPlainFollowers(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the plain follower got no resources/list_changed")
 	}
-	// Bounded negative control (the design's gate).
+	// Bounded negative control: wait a fixed time and expect no notification.
 	time.Sleep(500 * time.Millisecond)
 	if n := len(held); n > 0 {
 		t.Fatalf("the override holder got %d list_changed notifications", n)
@@ -382,7 +382,7 @@ func TestSegmentSaveNotifiesOnlyPlainFollowers(t *testing.T) {
 	}
 }
 
-// D6: a profile identity is served no instruction resources, and every
+// A profile identity is served no instruction resources, and every
 // instruction tool refuses it.
 func TestProfileGetsNoInstructions(t *testing.T) {
 	e, d, _ := setup(t)
@@ -413,7 +413,7 @@ func TestProfileGetsNoInstructions(t *testing.T) {
 		{ToolImportInstructions, map[string]any{"doc": "agents", "text": "## A\n\nb"}},
 	} {
 		if _, msg := callTool(t, cs, tc.name, tc.args); !strings.Contains(msg, "profile") {
-			t.Fatalf("%s on a profile = %q, want the D6 refusal", tc.name, msg)
+			t.Fatalf("%s on a profile = %q, want the profile refusal", tc.name, msg)
 		}
 	}
 	// The root identity still gets everything, so this is the identity, not data.
@@ -470,7 +470,7 @@ func TestEditSegmentStaleSharedRev(t *testing.T) {
 	shared := segRev(t, st, "rules")
 
 	// The owner moves the segment; the agent still holds the old shared_rev. The
-	// follower's render legitimately moves here (D16), so the conflict check
+	// follower's render legitimately moves here, so the conflict check
 	// below compares against where it stands after that save.
 	if _, err := st.UpdateSegment(ctx, "rules", shared, "Shared rules", instrPad(700), "human:carlos"); err != nil {
 		t.Fatal(err)
@@ -500,7 +500,7 @@ func TestEditSegmentStaleSharedRev(t *testing.T) {
 		t.Fatalf("edit_segment with a current shared_rev = %q", msg)
 	}
 	// comp_rev 2 is the agent's own revision; the render moved twice, once for
-	// the operator's segment save and once for this fork (D16).
+	// the operator's segment save and once for this fork.
 	if up["comp_rev"].(float64) != 2 || up["render"].(float64) < 2 || up["size"].(float64) <= 0 {
 		t.Fatalf("update out = %v", up)
 	}
@@ -606,7 +606,7 @@ func TestOpsApplyInOrderOrNotAtAll(t *testing.T) {
 	}
 }
 
-// D17: an agent-authored revision that would cut the body by more than half is
+// An agent-authored revision that would cut the body by more than half is
 // refused, and nothing is written.
 func TestAgentShrinkRejected(t *testing.T) {
 	e, d, srv := setup(t)

@@ -7,7 +7,7 @@ import (
 
 func seg(body string) SegmentRev { return SegmentRev{Title: "t", Body: body, Rev: 1} }
 
-// TestRenderHeaderAndDigest pins D9: the exact header, its regex, and that
+// TestRenderHeaderAndDigest pins the render header: the exact header, its regex, and that
 // the digest covers exactly everything after line 1.
 func TestRenderHeaderAndDigest(t *testing.T) {
 	items := []Item{{Kind: KindBlock, ID: mustID(t), Title: "A", Body: "first"}, {Kind: KindBlock, ID: mustID(t), Title: "B", Body: "second"}}
@@ -40,7 +40,7 @@ func TestRenderHeaderAndDigest(t *testing.T) {
 	}
 }
 
-// TestRenderHeaderRE pins D9's regex on the shapes that must not parse.
+// TestRenderHeaderRE pins the header regex on the shapes that must not parse.
 func TestRenderHeaderRE(t *testing.T) {
 	good := "<!-- composed by skills-mcp: agent=a1 doc=user render=12 digest=0123456789abcdef -->"
 	if _, ok := ParseHeader(good); !ok {
@@ -63,7 +63,7 @@ func TestRenderHeaderRE(t *testing.T) {
 	}
 }
 
-// TestRenderUnits is D15's two counters: agents in UTF-8 bytes, the three
+// TestRenderUnits checks the two size counters: agents in UTF-8 bytes, the three
 // persona docs in UTF-16 code units. One emoji is 4 bytes and 2 code units,
 // exactly where the two disagree.
 func TestRenderUnits(t *testing.T) {
@@ -104,7 +104,7 @@ func TestRenderTrimsAndRejects(t *testing.T) {
 	}
 }
 
-// TestRenderOverrideUsesItsOwnBody is D19: an override renders its own text
+// TestRenderOverrideUsesItsOwnBody checks that an override renders its own text
 // while the shared segment keeps moving underneath it.
 func TestRenderOverrideUsesItsOwnBody(t *testing.T) {
 	segs := map[string]SegmentRev{"red": seg("SHARED")}
@@ -119,7 +119,7 @@ func TestRenderOverrideUsesItsOwnBody(t *testing.T) {
 	}
 }
 
-// TestItemsJSONShape pins the three item shapes of the design exactly:
+// TestItemsJSONShape pins the three item JSON shapes exactly:
 // a plain reference carries no fork_rev or body, an override carries both,
 // and a block carries id, title and body and no segment.
 func TestItemsJSONShape(t *testing.T) {

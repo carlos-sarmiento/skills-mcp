@@ -10,11 +10,11 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Segments (D15, D16, D21)
+// Segments
 // ---------------------------------------------------------------------------
 
 // CreateSegment adds a segment with revision 1. The body is normalized per
-// D27 and rejected over D15's body limit.
+// on the way in and rejected over the per-body size limit.
 func (s *Store) CreateSegment(ctx context.Context, id, title, body, by string) (MutationResult, error) {
 	var out MutationResult
 	b, err := checkSegmentInput(id, title, body)
@@ -37,7 +37,7 @@ func (s *Store) CreateSegment(ctx context.Context, id, title, body, by string) (
 }
 
 // checkSegmentInput validates a segment id, title and body and returns the
-// body normalized per D27.
+// body normalized.
 func checkSegmentInput(id, title, body string) (string, error) {
 	if err := instructions.ValidateSegmentID(id); err != nil {
 		return "", err
@@ -80,11 +80,11 @@ func (s *Store) txCreateSegment(ctx context.Context, tx *sql.Tx, id, title, b, b
 	return s.auditTx(ctx, tx, by, "segment_create", map[string]any{"segment": id, "rev": 1, "size": len(b), "global": global})
 }
 
-// UpdateSegment appends a revision to a segment after its expected head
-// (D18), then re-renders every plain follower inside the same transaction and
-// rejects the whole write when any one render breaks a limit (D16). Zero rows
+// UpdateSegment appends a revision to a segment after its expected head,
+// then re-renders every plain follower inside the same transaction and
+// rejects the whole write when any one render breaks a limit. Zero rows
 // survive a rejection. An archived segment cannot be updated, and an override
-// holder is not a follower, so its render does not move (D19).
+// holder is not a follower, so its render does not move.
 func (s *Store) UpdateSegment(ctx context.Context, id string, expectedRev int, title, body, by string) (MutationResult, error) {
 	var out MutationResult
 	if err := instructions.ValidateTitle(title); err != nil {
@@ -157,7 +157,7 @@ func (s *Store) txUpdateSegment(ctx context.Context, tx *sql.Tx, id string, expe
 
 // ArchiveSegment sets archived_at, and refuses while any composition's current
 // revision references the segment in any form, managed or not, listing the
-// references (D21).
+// references.
 func (s *Store) ArchiveSegment(ctx context.Context, id string, expectedRev int, by string) (MutationResult, error) {
 	var out MutationResult
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -195,7 +195,7 @@ func (s *Store) ArchiveSegment(ctx context.Context, id string, expectedRev int, 
 	return out, tx.Commit()
 }
 
-// UnarchiveSegment clears archived_at. Re-archiving follows D21 again.
+// UnarchiveSegment clears archived_at. Re-archiving needs the segment to be unreferenced again.
 func (s *Store) UnarchiveSegment(ctx context.Context, id string, expectedRev int, by string) (MutationResult, error) {
 	var out MutationResult
 	tx, err := s.db.BeginTx(ctx, nil)

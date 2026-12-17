@@ -1,13 +1,13 @@
 // The instruction editor: one agent's four composed files, built
 // from shared segments and its own blocks. The rules the screen exists to make
 // visible:
-//   - a segment row shows the shared text and, for a fork, how far behind it is
-//     (D19), with Promote and Discard beside it;
+//   - a segment row shows the shared text and, for a fork, how far behind it is,
+//     with Promote and Discard beside it;
 //   - the item order is the render order, so it is drag-reorderable;
 //   - the preview is what the server would write, on a 400 ms debounce, and it
 //     never writes anything;
-//   - Save carries a required note (D14) and the heads this view was based on,
-//     so a stale save answers 409 (D18) and Reload brings the current heads
+//   - Save carries a required note and the heads this view was based on,
+//     so a stale save answers 409 and Reload brings the current heads
 //     rather than guessing.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { VStack, HStack } from '@astryxdesign/core/Layout';
@@ -66,7 +66,7 @@ export function moveItem(items: Item[], key: string, to: number): Item[] {
 // newBlockId is a UUIDv7 the server will accept. The store validates the
 // version and variant bits, so a random id is not enough: the browser has no
 // UUIDv7, so a new block gets its id from an import or from here, where the
-// version nibble and variant bits are set the way 5.3 requires.
+// version nibble and variant bits are set the way the store requires.
 export function newBlockId(now = Date.now()): string {
   const hex = (n: number) => Math.floor(Math.random() * 16 ** n).toString(16).padStart(n, '0');
   const time = now.toString(16).padStart(12, '0');
@@ -455,7 +455,7 @@ function AddSegmentDialog({ config, taken, onAdd, onCancel }: {
 }
 
 // MakeSharedDialog turns one agent's block into a shared segment: one call
-// creates the segment and replaces the block with a reference (D22), so there
+// creates the segment and replaces the block with a reference, so there
 // is no half-done state to leave behind.
 function MakeSharedDialog({ config, item, run, onDone, onCancel }: {
   config: InstructionConfig;

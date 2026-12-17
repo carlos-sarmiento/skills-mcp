@@ -10,11 +10,11 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Shared helpers for the instruction mutations (the design to 5.3).
+// Shared helpers for the instruction mutations.
 // ---------------------------------------------------------------------------
 
-// normalizeItems applies D27 to every body in an item list, so a saved
-// composition never holds CRLF or a lone CR, and applies D15 per-body limit,
+// normalizeItems normalizes every body in an item list, so a saved
+// composition never holds CRLF or a lone CR, and applies the per-body size limit,
 // so one oversized block is rejected before anything is written.
 func normalizeItems(items []instructions.Item) ([]instructions.Item, error) {
 	out := make([]instructions.Item, len(items))
@@ -60,7 +60,7 @@ func sortedSegmentIDs(m map[string]int) []string {
 }
 
 // txCheckHeads compares the heads a caller based its write on against the
-// database (D18). A stale composition rev, a stale segment rev, or a segment
+// database. A stale composition rev, a stale segment rev, or a segment
 // the caller named that the composition does not reference is a conflict that
 // carries the current heads and changes nothing.
 func (s *Store) txCheckHeads(ctx context.Context, tx *sql.Tx, items []instructions.Item, wantSegments map[string]int, wantCompRev, curCompRev int) error {
@@ -90,7 +90,7 @@ func (s *Store) txCheckHeads(ctx context.Context, tx *sql.Tx, items []instructio
 	return nil
 }
 
-// checkShrink enforces D17: an agent-authored revision may not shrink the
+// checkShrink enforces the shrink guard: an agent-authored revision may not shrink the
 // rendered body by more than half in one revision. A human, import, revert or
 // promote save is exempt, which keeps a large cut available to the owner and
 // keeps a revert always possible.
@@ -108,8 +108,8 @@ func compRef(agent, doc string, rev int) string {
 }
 
 // txApplyComposition is the one path every composition change takes: validate,
-// render, check every limit, keep D17, then append the revision and, only when
-// the text changed, the render row (D10). reviewed decides the reviewed columns;
+// render, check every limit, apply the shrink guard, then append the revision and, only when
+// the text changed, the render row. reviewed decides the reviewed columns;
 // pass kind.CreatedReviewed() unless the caller knows better, which it does for
 // an import made by the agent tool: a browser import is reviewed, an agent one
 // is not.
@@ -168,7 +168,7 @@ func (s *Store) txFinish(ctx context.Context, tx *sql.Tx, out *MutationResult, p
 	return nil
 }
 
-// txPlannedPersonaTotals checks D15's combined persona cap for every agent with
+// txPlannedPersonaTotals checks the combined persona size cap for every agent with
 // a planned persona render, counting each doc at its planned size when it has
 // one and at its current render otherwise. It returns one violation per
 // planned persona doc of an agent over the cap, as CheckRender would.
@@ -214,9 +214,9 @@ func (s *Store) txPlannedPersonaTotals(ctx context.Context, tx *sql.Tx, plans []
 }
 
 // txRenderFollowers re-renders every composition that references segment as a
-// plain reference and checks every result against D15 (D16). Nothing is
+// plain reference and checks every result against the size limits. Nothing is
 // written when any one render breaks a limit, because the caller rolls the
-// whole transaction back. An override holder is not a follower (D19).
+// whole transaction back. An override holder is not a follower.
 func (s *Store) txRenderFollowers(ctx context.Context, tx *sql.Tx, segment, cause, causeRef string) ([]ChangedDoc, error) {
 	comps, err := s.txCurrentComps(ctx, tx)
 	if err != nil {

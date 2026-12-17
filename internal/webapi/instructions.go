@@ -8,10 +8,9 @@ import (
 	"github.com/carlos-sarmiento/skills-mcp/internal/store"
 )
 
-// Composed agent instructions, browser side (D25). Every
-// route in this file is human-only and limited to browser.instruction_admin_groups:
-// an agent browser session is refused even on a GET, and a person in none of
-// those groups is refused too. The proxy, group and CSRF checks in gate.go run
+// Composed agent instructions, browser side. Every
+// route in this file is limited to browser.instruction_admin_groups: a person
+// in none of those groups is refused, even on a GET. The proxy, group and CSRF checks in gate.go run
 // before any of this.
 
 // notifyChanged tells the delivery layer that these (agent, doc) pairs moved,
@@ -32,13 +31,13 @@ func (a *API) notifyChanged(changed []store.ChangedDoc) {
 	a.Notify(agents)
 }
 
-// instructionRoute registers one route behind the D25 allow list.
+// instructionRoute registers one route behind the instruction admin group allow list.
 func (a *API) instructionRoute(mux *http.ServeMux, pattern string, fn func(w http.ResponseWriter, r *http.Request, by string)) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		hu := humanOf(r.Context())
 		if !a.Gate.IsInstructionAdmin(hu) {
-			// D25: an agent browser session and a person who is not an
-			// instruction admin both get 403, on a GET as much as a write.
+			// A person who is not an instruction admin gets 403, on a
+			// GET as much as a write.
 			// The message says what is required without confirming anything
 			// about the object the path named.
 			writeError(w, http.StatusForbidden, "instruction_admin_required",
@@ -160,7 +159,7 @@ func agentDoc(r *http.Request) (string, string, bool) {
 	return agent, doc, true
 }
 
-// registerInstructionRoutes adds every the design route to mux.
+// registerInstructionRoutes adds every instruction route to mux.
 func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 	// Limits. The UI reads them only from here, so the two sides can never
 	// disagree about a number.
@@ -234,7 +233,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			a.fail(w, err)
 			return
 		}
-		// D16: every follower is re-rendered inside the same transaction, and
+		// Every follower is re-rendered inside the same transaction, and
 		// one oversized follower rejects the whole write with 422 and lists
 		// every offending render.
 		res, err := a.Admin.Store.UpdateSegment(r.Context(), r.PathValue("id"), in.ExpectedRev, in.Title, in.Body, by)
@@ -283,7 +282,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			badAgentDoc(w)
 			return
 		}
-		// D20: both heads are required, a mismatch is 409 and changes
+		// Promote: both heads are required, a mismatch is 409 and changes
 		// nothing, and every other plain follower is re-rendered here.
 		res, err := a.Admin.Store.PromoteSegment(r.Context(), in.Agent, in.Doc, in.ExpectedCompRev, in.ExpectedSegmentRev, in.Segment, by)
 		if err != nil {
@@ -294,7 +293,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 		writeJSON(w, mutationOf(res))
 	})
 
-	// Preview: the same render path as a save, with no write, D15 checked.
+	// Preview: the same render path as a save, with no write, size limits checked.
 	a.instructionRoute(mux, "POST /api/instructions/preview", func(w http.ResponseWriter, r *http.Request, _ string) {
 		var in previewBody
 		if err := decode(r, &in); err != nil {
@@ -333,7 +332,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 		// Each item carries the shared title, body and rev it points at, so the
 		// UI can show drift and a side-by-side diff without one request per
 		// item. The shared body is the segment's current revision, which is
-		// what makes an override's drift visible (D19).
+		// what makes an override's drift visible.
 		//
 		// The fields are listed out rather than embedding instructions.Item:
 		// Item has its own MarshalJSON, and a promoted method would answer for
@@ -408,7 +407,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			a.fail(w, err)
 			return
 		}
-		// Only while there is no composition (D24), and the header must
+		// Only while there is no composition, and the header must
 		// match. A browser import is created reviewed: the owner pasted it.
 		res, err := a.Admin.Store.ImportComposition(r.Context(), agent, doc, in.Text, by, false)
 		if err != nil {
@@ -429,7 +428,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			a.fail(w, err)
 			return
 		}
-		// D24: managed=true needs a render that passes every limit, which the
+		// managed=true needs a render that passes every limit, which the
 		// store checks and answers with 409 empty_composition or 422 limit.
 		res, err := a.Admin.Store.SetManaged(r.Context(), agent, doc, in.Managed, in.ExpectedCompRev, by)
 		if err != nil {
@@ -539,7 +538,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			writeError(w, http.StatusBadRequest, "invalid", "from and to must both be render numbers.")
 			return
 		}
-		// D10: a diff always compares stored renders, never a re-render.
+		// A diff always compares stored renders, never a re-render.
 		d, aRow, bRow, err := a.Admin.Store.RenderDiff(r.Context(), agent, doc, from, to)
 		if err != nil {
 			a.fail(w, err)
@@ -580,7 +579,7 @@ func (a *API) registerInstructionRoutes(mux *http.ServeMux) {
 			a.fail(w, err)
 			return
 		}
-		// count is the tab badge (D5): the whole queue, not this page.
+		// count is the tab badge: the whole queue, not this page.
 		writeJSON(w, map[string]any{"revisions": page.Items, "next_cursor": page.NextCursor, "count": count})
 	})
 	a.instructionRoute(mux, "GET /api/instructions/status", func(w http.ResponseWriter, r *http.Request, _ string) {

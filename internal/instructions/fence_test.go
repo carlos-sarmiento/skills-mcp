@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// TestSplitFences is the design's synthetic gate. Each case puts a real
+// TestSplitFences checks splitting around code fences on synthetic input. Each case puts a real
 // heading inside a fence that must not split, followed by a real heading
 // outside that must. The whole item array is asserted, not just its length,
 // so a fence that leaks or swallows a section fails here rather than in the

@@ -25,7 +25,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Limits (spec: Discovery).
+// Discovery limits: the most skills one source may hold, the largest a skill
+// may be in bytes, and the most files one skill may contain.
 const (
 	MaxSkills     = 512
 	MaxSkillBytes = 16 << 20

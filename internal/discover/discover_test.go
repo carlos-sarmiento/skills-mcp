@@ -80,8 +80,7 @@ func TestFindErrors(t *testing.T) {
 	}
 }
 
-// One broken skill is held back with its reasons; the rest still serve
-//.
+// One broken skill is held back with its reasons; the rest still serve.
 func TestScanIsolatesBrokenSkills(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "good/SKILL.md", skill("good"))

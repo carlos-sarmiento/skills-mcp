@@ -45,8 +45,6 @@ skills_mcp:
     internal: 5m
     github: 6h
   browser:
-    host: skills.example.com
-    issuer: https://id.example.com
     trusted_proxy_ips: [192.0.2.1]
     allowed_groups: [admins]
     instruction_admin_groups: [admins]

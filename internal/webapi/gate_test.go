@@ -29,7 +29,7 @@ func testStore(t *testing.T) *store.Store {
 }
 
 func gate() *Gate {
-	return &Gate{Issuer: "https://id.example", Origin: "https://skills.example.com",
+	return &Gate{Headers: DefaultHeaders, Origin: "https://skills.example.com",
 		Proxies: []netip.Addr{netip.MustParseAddr("192.0.2.11")}, AllowedGroups: []string{"admins"}, CSRFKey: make([]byte, 32)}
 }
 
@@ -37,12 +37,10 @@ func req(method, path string, mut func(*http.Request)) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader("{}"))
 	r.RemoteAddr = "192.0.2.11:5555"
 	r.Host = "skills.example.com"
-	r.Header.Set("Remote-Kind", "human")
-	r.Header.Set("Remote-Issuer", "https://id.example")
 	r.Header.Set("Remote-User", "carlos-sub")
-	r.Header.Set("Remote-Session", "sess-1")
 	r.Header.Set("Remote-Groups", "admins,staff,instruction-admins")
 	r.Header.Set("Remote-Name", "Carlos%20G")
+	r.Header.Set("Remote-Email", "carlos@example.com")
 	if mut != nil {
 		mut(r)
 	}
@@ -51,7 +49,7 @@ func req(method, path string, mut func(*http.Request)) *http.Request {
 
 func TestGateCheck(t *testing.T) {
 	g := gate()
-	if h, st := g.Check(req("GET", "/", nil)); st != 0 || h.Principal() != "human:carlos-sub" || h.Name != "Carlos G" ||
+	if h, st := g.Check(req("GET", "/", nil)); st != 0 || h.Principal() != "human:carlos-sub" || h.Name != "Carlos G" || h.Email != "carlos@example.com" ||
 		!slices.Equal(h.Groups, []string{"admins", "staff", "instruction-admins"}) {
 		t.Fatalf("good = %+v %d", h, st)
 	}
@@ -62,11 +60,8 @@ func TestGateCheck(t *testing.T) {
 		"untrusted peer":    {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1" }, 401},
 		"zoned mapped peer": {func(r *http.Request) { r.RemoteAddr = "[::ffff:192.0.2.11%eth0]:1" }, 401},
 		"forwarded for":     {func(r *http.Request) { r.RemoteAddr = "192.0.2.19:1"; r.Header.Set("X-Forwarded-For", "192.0.2.11") }, 401},
-		"agent, oidc iss":   {func(r *http.Request) { r.Header.Set("Remote-Kind", "agent") }, 401},
-		"human, agent iss":  {func(r *http.Request) { r.Header.Set("Remote-Issuer", AgentIssuer) }, 401},
-		"service kind":      {func(r *http.Request) { r.Header.Set("Remote-Kind", "service") }, 401},
-		"wrong issuer":      {func(r *http.Request) { r.Header.Set("Remote-Issuer", "https://other") }, 401},
-		"no session":        {func(r *http.Request) { r.Header.Del("Remote-Session") }, 401},
+		"no user":           {func(r *http.Request) { r.Header.Del("Remote-User") }, 401},
+		"two users":         {func(r *http.Request) { r.Header.Add("Remote-User", "other") }, 401},
 		"bearer present":    {func(r *http.Request) { r.Header.Set("Authorization", "Bearer x") }, 401},
 		"attestation":       {func(r *http.Request) { r.Header.Set("Nebartva-Request", "x") }, 401},
 		"missing groups":    {func(r *http.Request) { r.Header.Del("Remote-Groups") }, 401},
@@ -83,7 +78,7 @@ func TestGateCheck(t *testing.T) {
 }
 
 // Behind the reverse proxy the proxy's socket peer is the trust boundary, not the Host
-//: the reverse proxy has already routed on Host, so an alias, an
+// : the reverse proxy has already routed on Host, so an alias, an
 // internal name, a port or a different case from the proxy is the same human.
 func TestGateTrustsThePeerWhateverTheHost(t *testing.T) {
 	g := gate()
@@ -100,73 +95,37 @@ func TestGateTrustsThePeerWhateverTheHost(t *testing.T) {
 	}
 }
 
-// agentReq is what the gateway sends for an agent's isolated browser with an
-// approved proxy.domain_access grant.
-func agentReq(method, path string, mut func(*http.Request)) *http.Request {
-	return req(method, path, func(r *http.Request) {
-		r.Header.Set("Remote-Kind", "agent")
-		r.Header.Set("Remote-Issuer", AgentIssuer)
-		r.Header.Set("Remote-User", "felix")
-		r.Header.Set("Remote-Session", "agent-sess")
-		r.Header.Set("Remote-Groups", "admins")
-		r.Header.Del("Remote-Name")
-		if mut != nil {
-			mut(r)
-		}
-	})
-}
-
-// An agent browser session reads like a person (same groups rule, its own
-// audit identity) and can change nothing, even with a valid token.
-func TestAgentBrowserReadsOnly(t *testing.T) {
+// TestGateCustomHeaders: the header names and group separator come from
+// config, "none" (an empty name here) turns off email and name, and the
+// default names mean nothing once others are configured.
+func TestGateCustomHeaders(t *testing.T) {
 	g := gate()
-	h, st := g.Check(agentReq("GET", "/", nil))
-	if st != 0 || h.Principal() != "agent:felix" {
-		t.Fatalf("agent = %+v %d", h, st)
-	}
-	if _, st := g.Check(agentReq("GET", "/", func(r *http.Request) { r.Header.Set("Remote-Groups", "staff") })); st != 403 {
-		t.Fatalf("agent outside allowed groups = %d", st)
-	}
-	if _, st := g.Check(agentReq("GET", "/", func(r *http.Request) { r.Header.Set("Agent-Session", "x") })); st != 401 {
-		t.Fatalf("agent with a machine credential = %d", st)
-	}
-	person := Human{Kind: "human", Issuer: g.Issuer, Subject: "felix", Session: "agent-sess"}
-	if g.Token(h) == g.Token(person) {
-		t.Fatal("agent and person with the same subject and session share a CSRF token")
-	}
-	api := &API{Admin: &admin.Service{Store: testStore(t)}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	srv := api.Handler()
-	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, agentReq("GET", "/api/session", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), g.Token(h)) {
-		t.Fatalf("agent session = %d %s", w.Code, w.Body)
-	}
-	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, agentReq("HEAD", "/api/session", nil))
-	if w.Code != 200 {
-		t.Fatalf("agent HEAD = %d", w.Code)
-	}
-	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
-		for _, p := range []string{"/api/agents", "/api/sources/kit/approve", "/api/sources/kit"} {
-			w := httptest.NewRecorder()
-			srv.ServeHTTP(w, agentReq(m, p, func(r *http.Request) {
-				r.Header.Set("Origin", "https://skills.example.com")
-				r.Header.Set(CSRFHeader, g.Token(h))
-			}))
-			if w.Code != 403 || !strings.Contains(w.Body.String(), "read_only") {
-				t.Errorf("agent %s %s = %d %s", m, p, w.Code, w.Body)
+	g.Headers = Headers{User: "X-Forwarded-User", Groups: "X-Forwarded-Groups", GroupSeparator: "|"}
+	mk := func(mut func(*http.Request)) *http.Request {
+		return req("GET", "/", func(r *http.Request) {
+			r.Header.Del("Remote-User")
+			r.Header.Del("Remote-Groups")
+			r.Header.Set("X-Forwarded-User", "ana")
+			r.Header.Set("X-Forwarded-Groups", "staff| admins")
+			if mut != nil {
+				mut(r)
 			}
-		}
+		})
 	}
-	// The same write from a person with a valid token reaches the handler
-	// (empty agent ID is a 400), so the 403 above is the agent rule.
-	w = httptest.NewRecorder()
-	srv.ServeHTTP(w, req("POST", "/api/agents", func(r *http.Request) {
-		r.Header.Set("Origin", "https://skills.example.com")
-		r.Header.Set(CSRFHeader, g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-1"}))
-	}))
-	if w.Code != 400 {
-		t.Fatalf("person write = %d", w.Code)
+	h, st := g.Check(mk(nil))
+	if st != 0 || h.Principal() != "human:ana" || h.Name != "" || h.Email != "" || !slices.Equal(h.Groups, []string{"staff", "admins"}) {
+		t.Fatalf("custom = %+v %d", h, st)
+	}
+	if _, st := g.Check(mk(func(r *http.Request) { r.Header.Set("X-Forwarded-Groups", "staff,admins") })); st != 401 {
+		t.Fatalf("wrong separator = %d want 401", st)
+	}
+	if _, st := g.Check(mk(func(r *http.Request) { r.Header.Del("X-Forwarded-User"); r.Header.Set("Remote-User", "ana") })); st != 401 {
+		t.Fatalf("default user header honoured = %d want 401", st)
+	}
+	// A plain UTF-8 display name is read as is.
+	g.Headers.Name = "X-Name"
+	if h, _ := g.Check(mk(func(r *http.Request) { r.Header.Set("X-Name", "Ana Pérez") })); h.Name != "Ana Pérez" {
+		t.Fatalf("name = %q", h.Name)
 	}
 }
 
@@ -174,7 +133,7 @@ func TestWritesNeedCSRFAndOrigin(t *testing.T) {
 	g := gate()
 	api := &API{Admin: &admin.Service{Store: testStore(t)}, Gate: g, UI: fstest.MapFS{"index.html": {Data: []byte("<html>")}}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h := api.Handler()
-	tok := g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-1"})
+	tok := g.Token(Human{Subject: "carlos-sub"})
 	do := func(mut func(*http.Request)) int {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req("POST", "/api/agents", mut))
@@ -193,12 +152,17 @@ func TestWritesNeedCSRFAndOrigin(t *testing.T) {
 	}); c != 403 {
 		t.Fatalf("cross-site = %d", c)
 	}
-	other := g.Token(Human{Kind: "human", Issuer: g.Issuer, Subject: "carlos-sub", Session: "sess-2"})
+	other := g.Token(Human{Subject: "other-sub"})
 	if c := do(func(r *http.Request) {
 		r.Header.Set("Origin", "https://skills.example.com")
 		r.Header.Set(CSRFHeader, other)
 	}); c != 403 {
-		t.Fatalf("other session token = %d", c)
+		t.Fatalf("other user token = %d", c)
+	}
+	elsewhere := *g
+	elsewhere.Origin = "https://other.example.com"
+	if elsewhere.Token(Human{Subject: "carlos-sub"}) == tok {
+		t.Fatal("the CSRF token is not bound to the origin")
 	}
 	// Valid CSRF reaches the handler: an empty agent ID is a 400, not 403.
 	if c := do(func(r *http.Request) {

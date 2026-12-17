@@ -33,8 +33,8 @@ type ShareResult struct {
 // ShareSegment creates (expectedRev 0) or updates (expectedRev = current
 // revision) a shared rule. A new segment is marked global and referenced from
 // every agents composition; an update re-renders every plain follower. Any
-// limit breach in any affected render rejects the whole write (D16), and a
-// stale expectedRev is a conflict that changes nothing (D18).
+// limit breach in any affected render rejects the whole write, and a
+// stale expectedRev is a conflict that changes nothing.
 func (s *Store) ShareSegment(ctx context.Context, id, title, body string, expectedRev int, by, note string) (ShareResult, error) {
 	var out ShareResult
 	b, err := checkSegmentInput(id, title, body)

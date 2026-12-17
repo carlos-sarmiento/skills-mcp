@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Docs are the four composed documents (D4).
+// Docs are the four composed documents.
 const (
 	DocAgents   = "agents"
 	DocSoul     = "soul"
@@ -32,7 +32,7 @@ func IsDoc(doc string) bool {
 // PersonaDocs are the three documents measured in UTF-16 code units.
 func PersonaDocs() []string { return []string{DocSoul, DocIdentity, DocUser} }
 
-// D15 limits, inclusive: a size equal to the limit is allowed.
+// Size limits, inclusive: a size equal to the limit is allowed.
 const (
 	// AgentsWarn and AgentsMax are UTF-8 bytes of the full rendered file.
 	AgentsWarn = 24576
@@ -51,7 +51,7 @@ const (
 	PersonaMinBody = 32
 )
 
-// Unit names D15's measure for a doc, for error and API text.
+// Unit names the size measure for a doc, for error and API text.
 func Unit(doc string) string {
 	if doc == DocAgents {
 		return "utf8_bytes"
@@ -91,7 +91,7 @@ const (
 	KindBody    = "body"
 )
 
-// LimitViolation is one D15 limit a render broke. Offender naming: an
+// LimitViolation is one size limit a render broke. Offender naming: an
 // agent/doc pair for a render, or a segment reference for a body.
 type LimitViolation struct {
 	Agent    string `json:"agent"`
@@ -122,7 +122,7 @@ func (v LimitViolation) Error() string {
 	return fmt.Sprintf("%s is %d %s; the limit is %d", who, v.Size, v.UnitName, v.Limit)
 }
 
-// LimitError is D16's rejection: every limit the affected renders broke. The
+// LimitError rejects a whole write: every limit the affected renders broke. The
 // browser API turns it into 422 with the offenders listed.
 type LimitError struct {
 	Violations []LimitViolation
@@ -139,7 +139,7 @@ func (e *LimitError) Error() string {
 // Is lets errors.Is(err, ErrLimit) match any limit rejection.
 func (e *LimitError) Is(target error) bool { return target == ErrLimit }
 
-// CheckRender applies D15 to one computed render. size is the full rendered
+// CheckRender applies the size limits to one computed render. size is the full rendered
 // file in the doc's unit and bodySize is everything after line 1 in the same
 // unit. personaTotal is the sum of the three persona docs of the same agent
 // after the mutation; it is only consulted for a persona doc.
@@ -157,7 +157,7 @@ func CheckRender(agent, doc string, size, bodySize, personaTotal int) []LimitVio
 	return out
 }
 
-// CheckBody applies D15's per-body limit to one segment, block or override
+// CheckBody applies the per-body size limit to one segment, block or override
 // body, measured in bytes.
 func CheckBody(segmentID, body string) []LimitViolation {
 	if len(body) > BodyMax {
@@ -187,10 +187,10 @@ func SortViolations(vs []LimitViolation) {
 	})
 }
 
-// SegmentIDRE is the segment id shape of the design.
+// SegmentIDRE is the allowed shape of a segment id.
 var SegmentIDRE = regexp.MustCompile("^[a-z0-9][a-z0-9-]{1,47}$")
 
-// AgentRE is D9's agent id shape, reused for validation.
+// AgentRE is the render header's agent id shape, reused for validation.
 var AgentRE = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,63}$")
 
 // ValidateSegmentID checks a segment id.
@@ -210,7 +210,7 @@ func ValidateTitle(t string) error {
 	return nil
 }
 
-// ValidateBody checks one stored body: valid UTF-8, no NUL, and D15's size.
+// ValidateBody checks one stored body: valid UTF-8, no NUL, and the per-body size limit.
 // An oversized body is a LimitError, the same answer CheckBody gives, so a
 // size breach always reaches the browser API as 422 with the offender named
 // rather than as a generic 400.
@@ -228,7 +228,7 @@ func ValidateBody(body string) error {
 }
 
 // ValidateNote checks a revision note: at most 200 code points, and required
-// where the plan requires one (an agent save).
+// when the caller says so (an agent save must carry one).
 func ValidateNote(note string, required bool) error {
 	n := CodePoints(note)
 	if n > 200 {

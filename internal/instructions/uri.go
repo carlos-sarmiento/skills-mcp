@@ -63,7 +63,7 @@ type RenderRef struct {
 // RenderURI is the URI of one stored render:
 // instructions://compose/<doc>/r<seq>-<digest>/<FILE>. The seq and the digest
 // are part of the URI, so an old render keeps its own URI and its own text
-// forever (D10).
+// forever.
 func RenderURI(doc string, ref RenderRef) string {
 	return fmt.Sprintf("%s://compose/%s/r%d-%s/%s", ManifestScheme, doc, ref.Render, ref.Digest, FileOf(doc))
 }
@@ -103,9 +103,9 @@ func ParseRenderURI(uri string) (string, RenderRef, string, bool) {
 	return doc, RenderRef{Render: seq, Digest: digest}, file, true
 }
 
-// Manifest is the JSON served at ManifestURI. Docs holds only managed docs
-// (D24): an unmanaged doc is absent, which is how the bridge learns to stop
-// delivering its file (D13).
+// Manifest is the JSON served at ManifestURI. Docs holds only managed docs:
+// an unmanaged doc is absent, which is how the bridge learns to stop
+// delivering its file.
 type Manifest struct {
 	V     int                  `json:"v"`
 	Agent string               `json:"agent"`
