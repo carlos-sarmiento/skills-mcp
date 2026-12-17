@@ -27,10 +27,20 @@ const (
 	ToolGetInstructions    = "get_agent_instructions"
 	ToolUpdateInstructions = "update_agent_instructions"
 	ToolImportInstructions = "import_agent_instructions"
+	// ToolShareInstruction adds or edits a rule in every agent's AGENTS.md
+	//. It is the one instruction tool that reaches past
+	// the caller, so it needs CapShare.
+	ToolShareInstruction = "share_instruction"
 	// Nebartva capabilities of read_skill and assign_skill (auth package).
 	CapRead   = "skills-mcp.skill.read"
 	CapAssign = "skills-mcp.skill.assign"
+	// CapShare is share_instruction's capability (auth.CapShareInstructions).
+	CapShare = "skills-mcp.instructions.share"
 )
+
+// HasGrant reports whether the request's verified Nebartva grant is of type
+// capType for this service; auth.HasGrant in production.
+type HasGrant func(r *http.Request, capType string) bool
 
 // ProfileDenied is D6: a profile identity ("<agent>@<profile>") has no
 // compositions of its own, so it gets no instruction resources and no
@@ -117,6 +127,23 @@ type importIn struct {
 	Text string `json:"text" jsonschema:"the full current text of your file, split into blocks on its ## headings"`
 }
 
+type shareIn struct {
+	Segment   string `json:"segment" jsonschema:"id of the shared rule, for example staging-not-public: lowercase letters, digits and hyphens, 2 to 48 characters"`
+	Title     string `json:"title" jsonschema:"short title, 1 to 80 characters"`
+	Body      string `json:"body" jsonschema:"the rule's full Markdown text, usually starting with a ## heading"`
+	SharedRev int    `json:"shared_rev" jsonschema:"0 to create a new rule; to edit an existing rule, its current revision (shared_rev from get_agent_instructions)"`
+	Note      string `json:"note" jsonschema:"why every agent needs this rule, 1 to 200 characters; required"`
+}
+
+type shareOut struct {
+	Segment string   `json:"segment"`
+	Rev     int      `json:"rev"`
+	Created bool     `json:"created"`
+	AddedTo []string `json:"added_to"`
+	Changed []string `json:"changed"`
+	Message string   `json:"message"`
+}
+
 type importOut struct {
 	Doc     string `json:"doc"`
 	CompRev int    `json:"comp_rev"`
@@ -138,6 +165,8 @@ const updateInstrDesc = "Edit your own composed instruction document with operat
 
 const importInstrDesc = "Bring your current instruction file into skills-mcp, once, for a document you have no composition for yet: the text is split into blocks on its ## headings and stored unreviewed. It fails if a composition already exists, so it can never overwrite curated content. The owner then turns on delivery for it. After that, use update_agent_instructions."
 
+const shareDesc = "Add a rule to every agent's AGENTS.md, or edit one you or another agent added this way. It needs the Nebartva grant skills-mcp.instructions.share: service skills-mcp, payload {\"resource\":\"skills-mcp\"}, session scope, 3600 seconds unless you need longer (at most 24 hours); say in the request which rule and why. Without it the call fails and names the grant. With shared_rev 0 it creates the rule as a shared segment and appends it to every agent's AGENTS.md composition, and agents added later get it too. With shared_rev set to the rule's current revision it replaces the rule's text everywhere it is used. note is required. The change applies at once and appears in the operator's Review queue. Use it only for rules every agent needs; use update_agent_instructions for your own."
+
 // registerTools lists the agent tools on a per-agent server. Calls are
 // answered by toolCall before the SDK, where the verified grant of the
 // HTTP request is available.
@@ -150,6 +179,7 @@ func registerTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: ToolGetInstructions, Description: getInstrDesc, Annotations: ro}, notReached[getIn, getOut])
 	mcp.AddTool(srv, &mcp.Tool{Name: ToolUpdateInstructions, Description: updateInstrDesc, Annotations: &mcp.ToolAnnotations{DestructiveHint: &f}, InputSchema: updateSchema()}, notReached[updateIn, updateOut])
 	mcp.AddTool(srv, &mcp.Tool{Name: ToolImportInstructions, Description: importInstrDesc, Annotations: &mcp.ToolAnnotations{DestructiveHint: &f}}, notReached[importIn, importOut])
+	mcp.AddTool(srv, &mcp.Tool{Name: ToolShareInstruction, Description: shareDesc, Annotations: &mcp.ToolAnnotations{DestructiveHint: &f}}, notReached[shareIn, shareOut])
 }
 
 func notReached[In, Out any](context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error) {
@@ -248,6 +278,35 @@ func (d *Delivery) toolCall(r *http.Request, agent, name string, args json.RawMe
 		d.NotifyInstructions(append([]string{agent}, changedAgents(res)...)...)
 		return toolResult(importOut{Doc: in.Doc, CompRev: res.CompRev, Render: res.Render, Size: res.Size,
 			Message: in.Doc + " is imported. The owner turns on delivery for it at https://skills.example.com after he reviews it."}), true
+	case ToolShareInstruction:
+		var in shareIn
+		if err := strictArgs(args, &in); err != nil {
+			return toolError(err.Error()), true
+		}
+		if IsProfile(agent) {
+			return toolError(ProfileDenied), true
+		}
+		if d.HasGrant == nil || !d.HasGrant(r, CapShare) {
+			return toolError("this call carries no grant to share instructions: request " + CapShare + " for service skills-mcp with payload {\"resource\":\"skills-mcp\"}, session scope"), true
+		}
+		res, err := d.Engine.Store.ShareSegment(ctx, in.Segment, in.Title, in.Body, in.SharedRev, "agent:"+agent, in.Note)
+		if err != nil {
+			return toolError(d.instructionMessage(err)), true
+		}
+		d.NotifyInstructions(changedAgents(res.MutationResult)...)
+		out := shareOut{Segment: in.Segment, Rev: res.SegmentRev, Created: res.Created, AddedTo: res.AddedTo, Changed: changedAgents(res.MutationResult)}
+		if out.AddedTo == nil {
+			out.AddedTo = []string{}
+		}
+		if out.Changed == nil {
+			out.Changed = []string{}
+		}
+		if res.Created {
+			out.Message = instructions.SegmentRef(in.Segment) + " is shared: it was added to the AGENTS.md of every agent listed in added_to, and every agent added later gets it. Agents whose AGENTS.md delivery is on receive it now."
+		} else {
+			out.Message = instructions.SegmentRef(in.Segment) + " is now revision " + fmt.Sprint(res.SegmentRev) + " everywhere it is used, except where an agent holds its own override."
+		}
+		return toolResult(out), true
 	}
 	return nil, false
 }

@@ -64,6 +64,7 @@ export type SegmentRow = {
   overrides: number;
   size: number;
   created_at: string;
+  global: boolean; // a shared rule added to every agent's AGENTS.md
 };
 
 export type SegmentRevision = {
@@ -98,6 +99,7 @@ export type SegmentDetail = {
   revisions: SegmentRevision[];
   overrides: SegmentOverride[];
   followers: { agent: string; doc: Doc; comp_rev: number; managed: boolean }[];
+  global: boolean;
 };
 
 // One stored render, as /diff answers it. It carries the whole text as well as

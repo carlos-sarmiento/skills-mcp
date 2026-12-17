@@ -124,6 +124,25 @@ authenticated only, like `search_skills`.
   is composed yet, so it cannot overwrite anything; the owner reviews the import
   before it is delivered.
 
+## A rule for every agent
+
+`share_instruction` adds a rule to every agent's AGENTS.md, now and for agents
+added later. Use it only for something every agent must know, such as a fact
+agents keep getting wrong; use `update_agent_instructions` for your own rules.
+
+- It needs the Nebartva grant `skills-mcp.instructions.share`, service
+  `skills-mcp`, payload `{"resource":"skills-mcp"}`, session scope, 3600
+  seconds unless you need longer (at most 24 hours). Say in the request which
+  rule and why.
+- Arguments: `segment` (id such as `staging-not-public`), `title`, `body`
+  (the full Markdown text, starting with a `##` heading), `shared_rev` and a
+  required `note`. `shared_rev` 0 creates the rule; to edit a shared rule,
+  send its current `shared_rev` (from `get_agent_instructions`). Only shared
+  rules can be edited this way.
+- The change applies at once and shows in the operator's Review queue. If one
+  agent's AGENTS.md would go over its limit, nothing changes and the error
+  names it. Only the owner removes a shared rule.
+
 What reaches your context arrives as MCP resources:
 `instructions://compose/manifest.json` lists the docs skills-mcp manages for you,
 and each entry's render URI `instructions://compose/<doc>/r<seq>-<digest>/<FILE>`

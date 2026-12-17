@@ -44,6 +44,9 @@ func (s *Store) SaveComposition(ctx context.Context, agent, doc string, expected
 	curRev := 0
 	if exists {
 		curRev = comp.CurrentRev
+	} else if items, err = s.txWithGlobals(ctx, tx, doc, items); err != nil {
+		// A new AGENTS.md composition starts with every shared rule.
+		return out, err
 	}
 	if err := s.txCheckHeads(ctx, tx, items, nil, expectedCompRev, curRev); err != nil {
 		return out, err
@@ -103,6 +106,10 @@ func (s *Store) ImportComposition(ctx context.Context, agent, doc, text, by stri
 		return out, fmt.Errorf("%w: %s/%s already has a composition, so it cannot be imported over", instructions.ErrInvalid, agent, doc)
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO compositions(agent_id,doc,managed,current_rev) VALUES(?,?,0,1)", agent, doc); err != nil {
+		return out, err
+	}
+	// An imported AGENTS.md also gets every shared rule, after its own blocks.
+	if items, err = s.txWithGlobals(ctx, tx, doc, items); err != nil {
 		return out, err
 	}
 	kind := instructions.AuthorImport

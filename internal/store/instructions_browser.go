@@ -67,6 +67,9 @@ type SegmentRow struct {
 	Overrides  int       `json:"overrides"`
 	Size       int       `json:"size"`
 	CreatedAt  time.Time `json:"created_at"`
+	// Global is true for a shared rule (share_instruction): it is added to
+	// every agent's AGENTS.md, including agents added later.
+	Global bool `json:"global"`
 }
 
 // Segments lists every segment with its usage counts.
@@ -113,7 +116,7 @@ func (s *Store) allSegments(ctx context.Context) ([]SegmentRow, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, "SELECT s.id, s.title, s.current_rev, s.archived_at, s.created_at, r.body"+
+	rows, err := tx.QueryContext(ctx, "SELECT s.id, s.title, s.current_rev, s.archived_at, s.created_at, s.global, r.body"+
 		" FROM segments s JOIN segment_revisions r ON r.segment_id=s.id AND r.rev=s.current_rev ORDER BY s.id")
 	if err != nil {
 		return nil, err
@@ -122,13 +125,13 @@ func (s *Store) allSegments(ctx context.Context) ([]SegmentRow, error) {
 	byID := map[string]int{}
 	for rows.Next() {
 		var id, title, body string
-		var rev, arch, created int64
-		if err := rows.Scan(&id, &title, &rev, &arch, &created, &body); err != nil {
+		var rev, arch, created, global int64
+		if err := rows.Scan(&id, &title, &rev, &arch, &created, &global, &body); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		byID[id] = len(out)
-		out = append(out, SegmentRow{ID: id, Title: title, Rev: int(rev), Archived: arch != 0, Size: len(body), CreatedAt: t(created)})
+		out = append(out, SegmentRow{ID: id, Title: title, Rev: int(rev), Archived: arch != 0, Size: len(body), CreatedAt: t(created), Global: global != 0})
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -193,6 +196,7 @@ type SegmentDetail struct {
 	Revisions  []instructions.SegmentRevision `json:"revisions"`
 	Overrides  []SegmentOverride              `json:"overrides"`
 	Followers  []CompRef                      `json:"followers"`
+	Global     bool                           `json:"global"`
 }
 
 // Segment reads one segment in detail.
@@ -210,11 +214,11 @@ func (s *Store) Segment(ctx context.Context, id string) (SegmentDetail, error) {
 	if !ok {
 		return out, fmt.Errorf("%w: %s", instructions.ErrNotFound, instructions.SegmentRef(id))
 	}
-	var archived, created int64
-	if err := tx.QueryRowContext(ctx, "SELECT archived_at, created_at FROM segments WHERE id=?", id).Scan(&archived, &created); err != nil {
+	var archived, created, global int64
+	if err := tx.QueryRowContext(ctx, "SELECT archived_at, created_at, global FROM segments WHERE id=?", id).Scan(&archived, &created, &global); err != nil {
 		return out, err
 	}
-	out.ID, out.Title, out.Rev, out.Archived = id, seg.Title, seg.Rev, archived != 0
+	out.ID, out.Title, out.Rev, out.Archived, out.Global = id, seg.Title, seg.Rev, archived != 0, global != 0
 	out.Size = len(seg.Body)
 	out.Body = seg.Body
 	revs, err := tx.QueryContext(ctx, "SELECT rev, body, author, promoted_from, created_at FROM segment_revisions WHERE segment_id=? ORDER BY rev DESC", id)

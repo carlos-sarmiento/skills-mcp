@@ -40,6 +40,7 @@ type Delivery struct {
 	Engine   *engine.Engine
 	Identity Identity
 	Granted  GrantedSkill
+	HasGrant HasGrant
 	Version  string
 	Log      *slog.Logger
 

@@ -152,7 +152,9 @@ type InstructionConfig = {
 Other instruction types:
 
 ```ts
-type SegmentRow = { id: string; title: string; rev: number; archived: boolean; references: number; overrides: number; size: number; created_at: string }
+type SegmentRow = { id: string; title: string; rev: number; archived: boolean; references: number; overrides: number; size: number; created_at: string; global: boolean }
+// global marks a shared rule from share_instruction: it is in every agent's
+// AGENTS.md, and every AGENTS.md composition created later starts with it.
 // references counts plain followers only. An override holder is not a
 // follower (D19), so the two are separate numbers and never summed.
 type SegmentDetail = {
@@ -162,6 +164,7 @@ type SegmentDetail = {
   revisions: { segment_id: string; rev: number; body: string; author: string; promoted_from: string; created_at: string }[] // newest first
   overrides: { agent: string; doc: string; comp_rev: number; fork_rev: number; drift: number; size: number; body: string; managed: boolean }[] // drift = rev - fork_rev
   followers: { agent: string; doc: string; comp_rev: number; managed: boolean }[]
+  global: boolean
 }
 // The list route calls the override count "overrides" and the detail route
 // "override_count": the list reads as "used by N · M overrides", the detail

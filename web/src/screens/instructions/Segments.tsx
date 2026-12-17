@@ -71,7 +71,7 @@ export function Segments({ config }: { config: InstructionConfig }) {
     { key: 'usage', header: 'Used by', width: pixel(200), renderCell: (r) => <Text type="supporting">{usageLine(r)}</Text> },
     { key: 'size', header: 'Size', width: pixel(100), renderCell: (r) => <Text type="supporting" color="secondary">{r.size.toLocaleString('en-US')} bytes</Text> },
     { key: 'updated', header: 'Updated', width: pixel(110), renderCell: (r) => <span title={absoluteTime(r.created_at)}><Text type="supporting" color="secondary">{relativeTime(r.created_at)}</Text></span> },
-    { key: 'state', header: '', width: pixel(90), renderCell: (r) => (r.archived ? <Badge variant="neutral" label="Archived" /> : null) },
+    { key: 'state', header: '', width: pixel(110), renderCell: (r) => (r.archived ? <Badge variant="neutral" label="Archived" /> : r.global ? <Badge variant="info" label="Every agent" /> : null) },
     { key: 'actions', header: '', renderCell: (r) => (
       <Button label={'Open ' + r.title} size="sm" variant="secondary" onClick={() => setOpenId(r.id)} />
     ) },
@@ -229,6 +229,7 @@ function SegmentDetailPanel({ config, id, onClose, onChanged }: {
               <Text weight="semibold">{detail.id}</Text>
               <Badge variant="neutral" label={'revision ' + detail.rev} />
               {detail.archived && <Badge variant="warning" label="Archived" />}
+              {detail.global && <Badge variant="info" label="Every agent" />}
               <Text type="supporting" color="secondary">
                 used by {detail.references} composition{detail.references === 1 ? '' : 's'} · {detail.override_count} override{detail.override_count === 1 ? '' : 's'}
               </Text>

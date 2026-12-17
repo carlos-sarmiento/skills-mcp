@@ -38,6 +38,9 @@ const (
 	ToolGetInstructions    = "get_agent_instructions"
 	ToolUpdateInstructions = "update_agent_instructions"
 	ToolImportInstructions = "import_agent_instructions"
+	// ToolShareInstruction changes every agent's AGENTS.md, not only the
+	// caller's, so it needs CapShareInstructions.
+	ToolShareInstruction = "share_instruction"
 )
 
 // skillTools maps each per-skill tool to its capability.
@@ -69,6 +72,12 @@ func SkillArg(args json.RawMessage) (string, bool) {
 // here, from the call.
 func DeliveryRoute(_ *http.Request, call *nr.RPCCall) (nr.Route, error) {
 	name, args, ok := call.ToolCall()
+	if ok && name == ToolShareInstruction {
+		return nr.Route{
+			Capability: capability(CapShareInstructions),
+			Policy:     nr.DecisionPolicy{RequireSessionScope: true, RefuseStanding: true},
+		}, nil
+	}
 	capType, perSkill := skillTools[name]
 	if !ok || !perSkill {
 		return nr.Route{Mode: nr.DiscoveryAuthenticate}, nil

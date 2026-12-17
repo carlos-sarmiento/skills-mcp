@@ -174,6 +174,9 @@ var addedColumns = []struct{ table, column, decl string }{
 	{"commits", "committed_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"skills", "tags", "TEXT NOT NULL DEFAULT '[]'"},
 	{"commits", "invalid_skills", "TEXT NOT NULL DEFAULT '[]'"},
+	// A global segment is a rule for every agent: it is added to every
+	// AGENTS.md composition, including ones created later (share_instruction).
+	{"segments", "global", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func migrate(db *sql.DB) error {

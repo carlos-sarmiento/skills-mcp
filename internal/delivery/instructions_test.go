@@ -711,7 +711,7 @@ func TestImportToolOnce(t *testing.T) {
 	}
 }
 
-// All six tools are listed, each with a description and an input schema.
+// All seven tools are listed, each with a description and an input schema.
 func TestInstructionToolsAreListed(t *testing.T) {
 	_, _, srv := setup(t)
 	cs := connect(t, srv.URL, "felix", make(chan struct{}, 4))
@@ -720,7 +720,7 @@ func TestInstructionToolsAreListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{ToolSearch: false, ToolRead: false, ToolAssign: false,
-		ToolGetInstructions: false, ToolUpdateInstructions: false, ToolImportInstructions: false}
+		ToolGetInstructions: false, ToolUpdateInstructions: false, ToolImportInstructions: false, ToolShareInstruction: false}
 	for _, tool := range tl.Tools {
 		if _, ok := want[tool.Name]; !ok {
 			t.Fatalf("unexpected tool %q", tool.Name)

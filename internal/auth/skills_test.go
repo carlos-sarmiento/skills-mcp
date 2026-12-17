@@ -34,6 +34,15 @@ func TestDeliveryRoute(t *testing.T) {
 			t.Errorf("%s: %+v %v", body, r, err)
 		}
 	}
+	// share_instruction reaches every agent's AGENTS.md, so it needs the
+	// finite, session-scoped share grant whatever its arguments.
+	rs, err := call(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"share_instruction","arguments":{"segment":"x"}}}`)
+	if err != nil || rs.Capability == nil || rs.Capability.Type != CapShareInstructions || !rs.Policy.RequireSessionScope || !rs.Policy.RefuseStanding {
+		t.Fatalf("share route = %+v %v", rs, err)
+	}
+	if p := rs.Capability.Payload.(map[string]string); p["resource"] != ServiceID || len(p) != 1 {
+		t.Fatalf("share payload = %v", p)
+	}
 	r, err := call(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_skill","arguments":{"skill":"kit/pg-backup"}}}`)
 	if err != nil || r.Capability == nil || r.Capability.Type != CapSkillRead || !r.Policy.RequireSessionScope || !r.Policy.RefuseStanding {
 		t.Fatalf("read route = %+v %v", r, err)

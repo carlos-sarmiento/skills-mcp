@@ -84,6 +84,7 @@ func run(configPath string, log *slog.Logger) error {
 	}
 	deliv := delivery.New(eng, auth.Agent, version, log)
 	deliv.Granted = auth.GrantedSkill
+	deliv.HasGrant = auth.HasGrant
 	eng.OnChange = deliv.Notify
 	svc := &admin.Service{Engine: eng, Store: st}
 

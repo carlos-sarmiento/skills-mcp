@@ -6,6 +6,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 
@@ -17,9 +18,27 @@ const (
 	ServiceID = "skills-mcp"
 	CapRead   = "skills-mcp.read"
 	CapAdmin  = "skills-mcp.admin"
+	// CapShareInstructions lets an agent add or edit a shared rule in every
+	// agent's AGENTS.md through share_instruction on /mcp (a finite time window, not per-text approval).
+	CapShareInstructions = "skills-mcp.instructions.share"
 	// MaxAdminTTL bounds finite grants.
 	MaxAdminTTL int64 = 24 * 60 * 60
 )
+
+// HasGrant reports whether the request carries a verified grant of capType
+// with exactly the service payload {"resource":"skills-mcp"}.
+func HasGrant(r *http.Request, capType string) bool {
+	v, ok := nr.VerifiedFrom(r.Context())
+	if !ok || v.Authorization == nil || v.Authorization.Capability.Type != capType {
+		return false
+	}
+	b, err := json.Marshal(v.Authorization.Capability.Payload)
+	if err != nil {
+		return false
+	}
+	var p map[string]string
+	return json.Unmarshal(b, &p) == nil && len(p) == 1 && p["resource"] == ServiceID
+}
 
 // Payload is the payload of both capabilities.
 func Payload() map[string]string { return map[string]string{"resource": ServiceID} }
@@ -71,6 +90,15 @@ func ValidationPolicy(lookup SkillLookup) (nr.ValidationPolicy, error) {
 			ApprovalOptions: []nr.ApprovalOption{
 				{Label: "1 hour", GrantOption: nr.FiniteOption(nr.ScopeSession, 3600)},
 				{Label: "Always", GrantOption: nr.StandingOption()},
+			},
+		},
+		CapShareInstructions: {
+			Payload: Payload(), Title: "Add rules to every agent's AGENTS.md",
+			Summary: "Create and edit shared rules that skills-mcp adds to every agent's AGENTS.md, now and for agents added later, until this grant expires. Each change is applied at once and appears in the Review queue at https://skills.example.com.",
+			Scopes:  []string{nr.ScopeSession}, Standing: nr.StandingForbidden, MaxTTLSeconds: MaxAdminTTL,
+			ApprovalOptions: []nr.ApprovalOption{
+				{Label: "1 hour", GrantOption: nr.FiniteOption(nr.ScopeSession, 3600)},
+				{Label: "24 hours", GrantOption: nr.FiniteOption(nr.ScopeSession, MaxAdminTTL)},
 			},
 		},
 		CapAdmin: {

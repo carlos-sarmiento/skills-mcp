@@ -38,7 +38,7 @@ export const composition = (over: Partial<Composition> = {}): Composition => ({
 });
 
 export const segmentRow = (over: Partial<SegmentRow> = {}): SegmentRow => ({
-  id: 'red-lines', title: 'Red lines', rev: 4, archived: false, references: 2, overrides: 1, size: 640,
+  id: 'red-lines', title: 'Red lines', rev: 4, archived: false, global: false, references: 2, overrides: 1, size: 640,
   created_at: '2026-12-01T20:00:00Z', ...over,
 });
 

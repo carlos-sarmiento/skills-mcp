@@ -38,8 +38,9 @@ func TestAgentDiscoveryTools(t *testing.T) {
 	d.Granted = func(*http.Request, string) string { return "" }
 	oli := connect(t, srv.URL, "oli", make(chan struct{}, 4))
 	tl, err := oli.ListTools(ctx, nil)
-	// Three discovery tools plus the three instruction tools.
-	if err != nil || len(tl.Tools) != 6 {
+	// Three discovery tools, the three instruction tools
+	// and share_instruction.
+	if err != nil || len(tl.Tools) != 7 {
 		t.Fatalf("tools = %d %v", len(tl.Tools), err)
 	}
 	if oli.InitializeResult().Capabilities.Tools == nil {
