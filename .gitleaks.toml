@@ -1,0 +1,14 @@
+title = "skills-mcp gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Reviewed synthetic test fixtures: base64 of the bytes 0..31 used as
+# token_key, csrf_key and secret-box keys.
+# Nothing else is allowed.
+[allowlist]
+description = "Reviewed synthetic test fixtures"
+paths = [
+  '''(^|/)internal/config/config_test\.go$''',
+  '''(^|/)internal/secret/secret_test\.go$''',
+]
